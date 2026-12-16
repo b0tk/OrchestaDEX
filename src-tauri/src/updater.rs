@@ -39,6 +39,41 @@ pub fn is_newer_version(local: &str, remote: &str) -> bool {
     }
 }
 
+fn arch_tokens(arch: &str) -> (&'static [&'static str], &'static [&'static str]) {
+    // (preferidos, a evitar) según la arquitectura de esta máquina.
+    match arch {
+        "aarch64" => (&["aarch64", "arm64", "universal"], &["x64", "x86_64", "amd64"]),
+        _ => (&["x64", "x86_64", "amd64", "universal"], &["aarch64", "arm64"]),
+    }
+}
+
+/// Como `pick_platform_asset_url`, pero eligiendo el instalador de la arquitectura correcta
+/// (p. ej. el .dmg x64 en un Mac Intel y el aarch64 en Apple Silicon).
+pub fn pick_platform_asset_url_for_arch(
+    assets: &[serde_json::Value],
+    os: &str,
+    arch: &str,
+) -> Option<String> {
+    let (prefer, avoid) = arch_tokens(arch);
+    let name_of = |a: &serde_json::Value| {
+        a.get("name").and_then(|v| v.as_str()).unwrap_or_default().to_ascii_lowercase()
+    };
+    let matching: Vec<serde_json::Value> = assets
+        .iter()
+        .filter(|a| prefer.iter().any(|t| name_of(a).contains(t)))
+        .cloned()
+        .collect();
+    if let Some(url) = pick_platform_asset_url(&matching, os) {
+        return Some(url);
+    }
+    let neutral: Vec<serde_json::Value> = assets
+        .iter()
+        .filter(|a| !avoid.iter().any(|t| name_of(a).contains(t)))
+        .cloned()
+        .collect();
+    pick_platform_asset_url(&neutral, os)
+}
+
 pub fn pick_platform_asset_url(assets: &[serde_json::Value], os: &str) -> Option<String> {
     let preferred_exts: &[&str] = match os {
         "macos" => &[".dmg", ".app.tar.gz"],
@@ -144,7 +179,8 @@ pub async fn check_github_update() -> Result<UpdateCheckResult, String> {
         .and_then(|v| v.as_array())
         .cloned()
         .unwrap_or_default();
-    let download_url = pick_platform_asset_url(&assets, std::env::consts::OS);
+    let download_url =
+        pick_platform_asset_url_for_arch(&assets, std::env::consts::OS, std::env::consts::ARCH);
     let release_notes = json
         .get("body")
         .and_then(|v| v.as_str())
@@ -444,6 +480,22 @@ mod tests {
         assert!(is_release_asset_url("https://github.com/b0tk/OrchestaDEX/releases/download/v0.3.0/x.dmg"));
         assert!(!is_release_asset_url("https://evil.example/x.dmg"));
         assert!(!is_release_asset_url("https://github.com/other/repo/releases/download/v1/x.dmg"));
+    }
+
+    #[test]
+    fn test_pick_asset_by_arch() {
+        let mk = |n: &str| serde_json::json!({ "name": n, "browser_download_url": format!("https://github.com/b0tk/OrchestaDEX/releases/download/v0.3.1/{n}") });
+        let assets = vec![
+            mk("OrchestaDex_0.3.1_aarch64.dmg"),
+            mk("OrchestaDex_0.3.1_x64.dmg"),
+            mk("OrchestaDex_0.3.1_x64-setup.exe"),
+        ];
+        assert!(pick_platform_asset_url_for_arch(&assets, "macos", "x86_64").unwrap().ends_with("_x64.dmg"));
+        assert!(pick_platform_asset_url_for_arch(&assets, "macos", "aarch64").unwrap().ends_with("_aarch64.dmg"));
+        let only_arm = vec![mk("OrchestaDex_0.3.1_aarch64.dmg")];
+        assert!(pick_platform_asset_url_for_arch(&only_arm, "macos", "x86_64").is_none());
+        // Windows x64 en ARM: sin instalador arm, no hay coincidencia segura.
+        assert!(pick_platform_asset_url_for_arch(&assets, "windows", "x86_64").unwrap().ends_with(".exe"));
     }
 
     #[test]
