@@ -2316,3 +2316,36 @@ html:not([data-os="macos"]) .traffic-spacer {
     animation: none !important;
   }
 }
+
+/* Auth error box & Update indicator */
+.auth-error-box {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 93, 108, 0.45);
+  background: rgba(255, 93, 108, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.auth-error-text {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #ffb4bc;
+  word-break: break-word;
+  max-height: 110px;
+  overflow-y: auto;
+}
+
+.chip--update {
+  border-color: rgba(0, 255, 187, 0.55) !important;
+  color: var(--nv-primary) !important;
+  background: rgba(0, 255, 187, 0.12) !important;
+}
+
+.update-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}

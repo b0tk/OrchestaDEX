@@ -9,11 +9,13 @@ mod project_config;
 mod skills_plugins;
 mod ssh;
 mod terminal;
+mod updater;
 mod workspace;
 
 use ai::{AiManager, ChatMessage, ModelTarget};
 use auth::{AuthStatus, BrowserLoginResult, GitHubProfile};
 use conversations::{ConversationSummary, SavedConversation};
+use updater::UpdateCheckResult;
 use discovery::DiscoveryReport;
 use skills_plugins::{GitHubSkillResult, InstalledSkill, PluginEntry};
 use ssh::{RemoteFsEntry, SshExecResult, SshHostEntry, SshTestResult};
@@ -450,6 +452,16 @@ fn delete_conversation(id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn check_github_update() -> Result<UpdateCheckResult, String> {
+    updater::check_github_update().await
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    updater::open_external_url(&url)
+}
+
+#[tauri::command]
 fn open_antigravity_window(app: AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("antigravity") {
         let _ = win.unminimize();
@@ -620,6 +632,8 @@ pub fn run() {
             save_conversation,
             rename_conversation,
             delete_conversation,
+            check_github_update,
+            open_external_url,
             open_antigravity_window,
             focus_main_window,
             win_minimize,

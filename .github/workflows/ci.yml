@@ -1,4 +1,4 @@
-name: Build OrchestaDex
+name: Build & Release OrchestaDex
 
 on:
   workflow_dispatch:
@@ -7,6 +7,9 @@ on:
       - main
     tags:
       - "v*"
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -35,8 +38,24 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
       - run: npm install
+      - run: node --test scripts/orchestrator-core.test.mjs
+      - name: Run Rust unit tests
+        working-directory: src-tauri
+        run: cargo test
       - run: npm run build:ui
       - run: npx tauri build ${{ matrix.args }}
+      - name: Ad-hoc sign macOS bundle and rebuild DMG
+        if: matrix.platform == 'macos-latest'
+        run: |
+          APP="src-tauri/target/release/bundle/macos/OrchestaDex.app"
+          codesign --force --deep --sign - "$APP"
+          STAGE=$(mktemp -d)
+          cp -R "$APP" "$STAGE/OrchestaDex.app"
+          ln -s /Applications "$STAGE/Applications"
+          DMG=$(ls src-tauri/target/release/bundle/dmg/*.dmg | head -n 1)
+          rm -f "$DMG"
+          hdiutil create -volname "OrchestaDex" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+          rm -rf "$STAGE"
       - uses: actions/upload-artifact@v4
         with:
           name: orchestadex-${{ matrix.platform }}
@@ -47,3 +66,23 @@ jobs:
             src-tauri/target/release/bundle/deb/*.deb
             src-tauri/target/release/bundle/appimage/*.AppImage
           if-no-files-found: ignore
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            artifacts/**/*.dmg
+            artifacts/**/*.exe
+            artifacts/**/*.msi
+            artifacts/**/*.deb
+            artifacts/**/*.AppImage

@@ -78,6 +78,42 @@ pub fn remove_lan_host(host: &str) -> Result<Vec<String>, String> {
     Ok(hosts)
 }
 
+pub fn windows_cli_extensions() -> &'static [&'static str] {
+    &[".cmd", ".exe", ".bat", ".com", ""]
+}
+
+pub fn needs_cmd_wrapper(bin_path: &str) -> bool {
+    let lower = bin_path.trim().to_ascii_lowercase();
+    lower.ends_with(".cmd") || lower.ends_with(".bat")
+}
+
+pub fn build_async_cli_command(bin: &str, args: &[&str]) -> tokio::process::Command {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let mut cmd = if needs_cmd_wrapper(bin) {
+            let mut c = tokio::process::Command::new("cmd.exe");
+            c.arg("/C").arg(bin).args(args);
+            c
+        } else {
+            let mut c = tokio::process::Command::new(bin);
+            c.args(args);
+            c
+        };
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.env("PATH", enriched_path());
+        cmd
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let mut cmd = tokio::process::Command::new(bin);
+        cmd.args(args);
+        cmd.env("PATH", enriched_path());
+        cmd
+    }
+}
+
 pub fn enriched_path() -> String {
     let mut dirs_vec: Vec<PathBuf> = Vec::new();
     if let Some(t) = tools_dir() {
@@ -87,11 +123,20 @@ pub fn enriched_path() -> String {
         dirs_vec.push(home.join(".gemini").join("bin"));
         dirs_vec.push(home.join(".local").join("bin"));
         dirs_vec.push(home.join(".npm-global").join("bin"));
+        dirs_vec.push(home.join(".volta").join("bin"));
+        dirs_vec.push(home.join(".fnm"));
+        dirs_vec.push(home.join(".local").join("share").join("fnm"));
+        dirs_vec.push(home.join(".asdf").join("shims"));
+        dirs_vec.push(home.join(".local").join("share").join("mise").join("shims"));
+        dirs_vec.push(home.join(".bun").join("bin"));
+        dirs_vec.push(home.join(".cargo").join("bin"));
 
         #[cfg(target_os = "macos")]
         {
             dirs_vec.push(PathBuf::from("/opt/homebrew/bin"));
             dirs_vec.push(PathBuf::from("/usr/local/bin"));
+            dirs_vec.push(PathBuf::from("/opt/homebrew/opt/node/bin"));
+            dirs_vec.push(PathBuf::from("/usr/local/opt/node/bin"));
         }
         #[cfg(all(unix, not(target_os = "macos")))]
         {
@@ -100,12 +145,21 @@ pub fn enriched_path() -> String {
         }
         #[cfg(target_os = "windows")]
         {
+            dirs_vec.push(PathBuf::from(r"C:\Program Files\nodejs"));
+            if let Ok(nvm_sym) = std::env::var("NVM_SYMLINK") {
+                if !nvm_sym.trim().is_empty() {
+                    dirs_vec.push(PathBuf::from(nvm_sym));
+                }
+            }
             if let Ok(appdata) = std::env::var("APPDATA") {
                 dirs_vec.push(PathBuf::from(appdata).join("npm"));
             }
             if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
-                dirs_vec.push(PathBuf::from(local_app).join("Programs"));
+                let la = PathBuf::from(local_app);
+                dirs_vec.push(la.join("Programs"));
+                dirs_vec.push(la.join("Volta").join("bin"));
             }
+            dirs_vec.push(home.join("scoop").join("shims"));
         }
 
         let nvm_dir = home.join(".nvm").join("versions").join("node");
@@ -150,7 +204,7 @@ pub fn which_cli(bin: &str) -> Option<String> {
     for dir in std::env::split_paths(&path_str) {
         #[cfg(target_os = "windows")]
         {
-            for ext in ["", ".exe", ".cmd", ".bat"] {
+            for ext in windows_cli_extensions() {
                 let cand = dir.join(format!("{bin}{ext}"));
                 if cand.is_file() {
                     return Some(cand.to_string_lossy().to_string());
@@ -463,6 +517,30 @@ mod tests {
         {
             assert!(!p.is_empty());
         }
+    }
+
+    #[test]
+    fn test_windows_cli_extensions_prioritize_cmd_and_exe() {
+        let exts = windows_cli_extensions();
+        assert_eq!(exts[0], ".cmd");
+        assert_eq!(exts[1], ".exe");
+        assert_eq!(exts[exts.len() - 1], "");
+    }
+
+    #[test]
+    fn test_needs_cmd_wrapper() {
+        assert!(needs_cmd_wrapper(r"C:\Users\me\AppData\Roaming\npm\gemini.cmd"));
+        assert!(needs_cmd_wrapper(r"C:\tools\codex.BAT"));
+        assert!(!needs_cmd_wrapper(r"C:\Program Files\GitHub CLI\gh.exe"));
+        assert!(!needs_cmd_wrapper("/usr/local/bin/claude"));
+    }
+
+    #[test]
+    fn test_enriched_path_contains_node_managers() {
+        let p = enriched_path();
+        assert!(p.contains(".volta"));
+        assert!(p.contains(".bun"));
+        assert!(p.contains("mise"));
     }
 
     #[test]

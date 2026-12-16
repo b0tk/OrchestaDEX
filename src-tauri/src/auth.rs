@@ -1,7 +1,9 @@
 use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
 use base64::Engine;
+use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,7 +13,7 @@ use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::time::timeout;
 
-use crate::discovery::{enriched_path, tools_dir, which_cli};
+use crate::discovery::{build_async_cli_command, enriched_path, needs_cmd_wrapper, tools_dir, which_cli};
 use crate::logs::emit_log;
 
 const KEYCHAIN_SERVICE: &str = "cl.novuvitae.orchestadex";
@@ -47,6 +49,8 @@ pub struct AuthStatus {
     pub has_github_token: bool,
     pub has_npm: bool,
     pub has_brew: bool,
+    pub node_version: Option<String>,
+    pub node_supported: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -69,6 +73,12 @@ struct DeviceCodeEvent {
 struct AuthUrlEvent {
     provider: String,
     url: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct AuthStatusEvent {
+    provider: String,
+    message: String,
 }
 
 #[cfg(target_os = "macos")]
@@ -202,20 +212,72 @@ pub fn decode_jwt_claims(token: &str) -> Option<serde_json::Value> {
     serde_json::from_slice::<serde_json::Value>(&bytes).ok()
 }
 
+pub fn parse_node_major(raw: &str) -> Option<u32> {
+    let clean = raw.trim().trim_start_matches(['v', 'V']);
+    let major_str = clean.split('.').next()?.trim();
+    if major_str.is_empty() {
+        return None;
+    }
+    major_str.parse::<u32>().ok()
+}
+
+pub fn node_major_supported(major: u32) -> bool {
+    major >= 20
+}
+
+async fn detect_node_version() -> (Option<String>, bool) {
+    let Some(node_bin) = which_cli("node") else {
+        return (None, false);
+    };
+    let fut = build_async_cli_command(&node_bin, &["-v"]).output();
+    let Ok(Ok(out)) = timeout(Duration::from_secs(3), fut).await else {
+        return (None, false);
+    };
+    if !out.status.success() {
+        return (None, false);
+    }
+    let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if raw.is_empty() {
+        return (None, false);
+    }
+    let supported = parse_node_major(&raw).is_some_and(node_major_supported);
+    (Some(raw), supported)
+}
+
+fn emit_auth_status(app: &AppHandle, provider: &str, message: &str) {
+    let _ = app.emit(
+        "auth://status",
+        AuthStatusEvent {
+            provider: provider.to_string(),
+            message: message.to_string(),
+        },
+    );
+}
+
 pub async fn ensure_npm_cli(app: &AppHandle, bin: &str, pkg: &str) -> Result<String, String> {
     if let Some(existing) = which_cli(bin) {
         return Ok(existing);
     }
 
+    let (node_ver, node_ok) = detect_node_version().await;
+    if let Some(ref ver) = node_ver {
+        if !node_ok {
+            return Err(format!(
+                "Se detectó Node.js {ver}, pero {pkg} requiere Node.js 20 o superior. Actualiza Node.js en nodejs.org."
+            ));
+        }
+    }
+
     let npm_bin = which_cli("npm").ok_or_else(|| {
         format!(
-            "No se encontró `npm` para instalar `{pkg}`. Instala Node.js (nodejs.org) o instala `{pkg}` manualmente."
+            "No se encontró `npm` para instalar `{pkg}`. Instala Node.js 20+ (nodejs.org) o instala `{pkg}` manualmente."
         )
     })?;
 
     let dir = tools_dir().ok_or_else(|| "No se pudo resolver ~/.orchestadex/tools".to_string())?;
     fs::create_dir_all(&dir).map_err(|e| format!("Error creando ~/.orchestadex/tools: {e}"))?;
 
+    emit_auth_status(app, bin, &format!("Instalando {pkg}…"));
     emit_log(
         app,
         "info",
@@ -223,18 +285,16 @@ pub async fn ensure_npm_cli(app: &AppHandle, bin: &str, pkg: &str) -> Result<Str
         format!("Instalando {pkg} para inicio de sesión por navegador..."),
     );
 
-    let out = tokio::process::Command::new(&npm_bin)
-        .args([
-            "install",
-            "--prefix",
-            &dir.to_string_lossy(),
-            "--no-audit",
-            "--no-fund",
-            pkg,
-        ])
-        .env("PATH", enriched_path())
-        .output()
+    let dir_str = dir.to_string_lossy().to_string();
+    let fut = build_async_cli_command(
+        &npm_bin,
+        &["install", "--prefix", &dir_str, "--no-audit", "--no-fund", pkg],
+    )
+    .output();
+
+    let out = timeout(Duration::from_secs(180), fut)
         .await
+        .map_err(|_| format!("Tiempo de espera agotado instalando {pkg} con npm (180s)."))?
         .map_err(|e| format!("Error ejecutando npm install para {pkg}: {e}"))?;
 
     if !out.status.success() {
@@ -242,9 +302,20 @@ pub async fn ensure_npm_cli(app: &AppHandle, bin: &str, pkg: &str) -> Result<Str
         return Err(format!("No se pudo instalar {pkg}: {stderr}"));
     }
 
-    let installed_bin = dir.join("node_modules").join(".bin").join(bin);
-    if installed_bin.is_file() {
-        return Ok(installed_bin.to_string_lossy().to_string());
+    let bin_dir = dir.join("node_modules").join(".bin");
+    #[cfg(target_os = "windows")]
+    for ext in [".cmd", ".exe", ".bat", ""] {
+        let installed_bin = bin_dir.join(format!("{bin}{ext}"));
+        if installed_bin.is_file() {
+            return Ok(installed_bin.to_string_lossy().to_string());
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let installed_bin = bin_dir.join(bin);
+        if installed_bin.is_file() {
+            return Ok(installed_bin.to_string_lossy().to_string());
+        }
     }
 
     which_cli(bin).ok_or_else(|| format!("Se instaló {pkg}, pero no se encontró `{bin}`."))
@@ -259,13 +330,11 @@ async fn detect_claude_session() -> ProviderSession {
         ..Default::default()
     };
 
-    let fut = tokio::process::Command::new(&bin)
-        .args(["auth", "status"])
-        .env("PATH", enriched_path())
-        .env_remove("CLAUDECODE")
-        .output();
+    let mut cmd = build_async_cli_command(&bin, &["auth", "status"]);
+    cmd.env_remove("CLAUDECODE");
+    let fut = cmd.output();
 
-    let Ok(Ok(out)) = timeout(Duration::from_secs(4), fut).await else {
+    let Ok(Ok(out)) = timeout(Duration::from_secs(10), fut).await else {
         return sess;
     };
 
@@ -523,8 +592,12 @@ pub fn github_logout() {
 }
 
 pub async fn get_auth_status() -> AuthStatus {
-    let (claude, chatgpt, github) =
-        tokio::join!(detect_claude_session(), detect_chatgpt_session(), github_session());
+    let (claude, chatgpt, github, node_info) = tokio::join!(
+        detect_claude_session(),
+        detect_chatgpt_session(),
+        github_session(),
+        detect_node_version()
+    );
     let gemini = detect_gemini_session();
 
     AuthStatus {
@@ -538,6 +611,8 @@ pub async fn get_auth_status() -> AuthStatus {
         has_github_token: keychain_get("github_token").is_some(),
         has_npm: which_cli("npm").is_some(),
         has_brew: which_cli("brew").is_some(),
+        node_version: node_info.0,
+        node_supported: node_info.1,
     }
 }
 
@@ -581,8 +656,76 @@ fn ensure_gemini_oauth_settings() -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
+pub fn strip_ansi(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    chars.next();
+                    while let Some(nc) = chars.next() {
+                        if ('@'..='~').contains(&nc) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    chars.next();
+                    while let Some(nc) = chars.next() {
+                        if nc == '\x07' {
+                            break;
+                        }
+                        if nc == '\x1b' && chars.peek().copied() == Some('\\') {
+                            chars.next();
+                            break;
+                        }
+                    }
+                }
+                Some(_) => {
+                    chars.next();
+                }
+                None => break,
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn extract_osc8_https_url(input: &str) -> Option<String> {
+    let mut rest = input;
+    while let Some(idx) = rest.find("\x1b]8;") {
+        let after_prefix = &rest[idx + 4..];
+        let Some(semi) = after_prefix.find(';') else {
+            break;
+        };
+        let uri_start = &after_prefix[semi + 1..];
+        let end_bel = uri_start.find('\x07');
+        let end_st = uri_start.find("\x1b\\");
+        let end_idx = match (end_bel, end_st) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        };
+        if let Some(end) = end_idx {
+            let candidate = uri_start[..end].trim();
+            if candidate.starts_with("https://") {
+                return Some(candidate.to_string());
+            }
+            rest = &uri_start[end..];
+        } else {
+            break;
+        }
+    }
+    None
+}
+
 fn extract_device_code(line: &str) -> Option<String> {
-    for token in line.split_whitespace() {
+    let clean_line = strip_ansi(line);
+    for token in clean_line.split_whitespace() {
         let clean = token.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-');
         if clean.len() == 9 && clean.as_bytes()[4] == b'-' {
             let (a, b) = clean.split_at(4);
@@ -598,12 +741,56 @@ fn extract_device_code(line: &str) -> Option<String> {
 }
 
 fn extract_https_url(line: &str) -> Option<String> {
-    for token in line.split_whitespace() {
-        if token.starts_with("https://") {
-            return Some(token.trim_end_matches(&['.', ',', ')', ']'][..]).to_string());
+    if let Some(osc_url) = extract_osc8_https_url(line) {
+        return Some(osc_url);
+    }
+    let clean_line = strip_ansi(line);
+    for token in clean_line.split_whitespace() {
+        if let Some(pos) = token.find("https://") {
+            let slice = &token[pos..];
+            let trimmed =
+                slice.trim_end_matches(&['.', ',', ')', ']', '>', '"', '\'', ';', '`'][..]);
+            if trimmed.len() > "https://".len() {
+                return Some(trimmed.to_string());
+            }
         }
     }
     None
+}
+
+fn claude_login_args() -> &'static [&'static str] {
+    &["auth", "login", "--claudeai"]
+}
+
+fn codex_login_args(device_auth: bool) -> &'static [&'static str] {
+    if device_auth {
+        &["login", "--device-auth"]
+    } else {
+        &["login"]
+    }
+}
+
+fn gemini_login_args() -> &'static [&'static str] {
+    &["-p", "Respond with OK"]
+}
+
+fn should_retry_codex_device_auth(output: &str) -> bool {
+    let lower = output.to_lowercase();
+    lower.contains("1455")
+        || lower.contains("eaddrinuse")
+        || lower.contains("address already in use")
+        || lower.contains("failed to bind")
+        || lower.contains("callback")
+}
+
+fn terminal_fallback_cmd(provider: &str) -> &'static str {
+    match provider {
+        "claude" => "claude auth login --claudeai",
+        "chatgpt" => "codex login --device-auth",
+        "gemini" => "gemini",
+        "github" => "gh auth login --web",
+        _ => "",
+    }
 }
 
 fn is_auth_login_url(provider: &str, url: &str) -> bool {
@@ -721,31 +908,224 @@ async fn run_streaming_login(
     Ok((status.success(), out_text, err_text))
 }
 
+fn process_login_line(
+    app: &AppHandle,
+    provider: &str,
+    line: &str,
+    opened_url: &AtomicBool,
+    sent_code: &AtomicBool,
+) {
+    if let Some(code) = extract_device_code(line) {
+        if !sent_code.swap(true, Ordering::SeqCst) {
+            let _ = app.emit(
+                "auth://device-code",
+                DeviceCodeEvent {
+                    provider: provider.to_string(),
+                    user_code: code,
+                    verification_uri: if provider == "github" {
+                        "https://github.com/login/device".to_string()
+                    } else {
+                        "https://auth.openai.com/codex/device".to_string()
+                    },
+                },
+            );
+            if provider == "github" {
+                let _ = open::that("https://github.com/login/device");
+            }
+        }
+    }
+
+    if let Some(url) = extract_https_url(line) {
+        if is_auth_login_url(provider, &url) && !opened_url.swap(true, Ordering::SeqCst) {
+            let _ = open::that(&url);
+            let _ = app.emit(
+                "auth://login-url",
+                AuthUrlEvent {
+                    provider: provider.to_string(),
+                    url,
+                },
+            );
+            emit_log(
+                app,
+                "info",
+                "auth",
+                format!("Navegador abierto para iniciar sesión en {provider}."),
+            );
+        }
+    }
+}
+
+async fn run_pty_streaming_login(
+    app: &AppHandle,
+    provider: &str,
+    bin: &str,
+    args: &[&str],
+    remove_envs: &[&str],
+    timeout_secs: u64,
+) -> Result<(bool, String), String> {
+    let pty_system = native_pty_system();
+    let pair = match pty_system.openpty(PtySize {
+        rows: 32,
+        cols: 110,
+        pixel_width: 0,
+        pixel_height: 0,
+    }) {
+        Ok(p) => p,
+        Err(_) => {
+            let mut cmd = build_async_cli_command(bin, args);
+            for key in remove_envs {
+                cmd.env_remove(key);
+            }
+            let (ok, out, err) = run_streaming_login(app, provider, cmd, timeout_secs).await?;
+            let combined = [err.trim(), out.trim()]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n");
+            return Ok((ok, combined));
+        }
+    };
+
+    #[cfg(target_os = "windows")]
+    let mut cmd_builder = if needs_cmd_wrapper(bin) {
+        let mut cb = CommandBuilder::new("cmd.exe");
+        cb.arg("/C");
+        cb.arg(bin);
+        cb.args(args);
+        cb
+    } else {
+        let mut cb = CommandBuilder::new(bin);
+        cb.args(args);
+        cb
+    };
+    #[cfg(not(target_os = "windows"))]
+    let mut cmd_builder = {
+        let _ = needs_cmd_wrapper(bin);
+        let mut cb = CommandBuilder::new(bin);
+        cb.args(args);
+        cb
+    };
+
+    cmd_builder.env("PATH", enriched_path());
+    cmd_builder.env("TERM", "xterm-256color");
+    for key in remove_envs {
+        cmd_builder.env_remove(key);
+    }
+
+    let mut child = pair
+        .slave
+        .spawn_command(cmd_builder)
+        .map_err(|e| format!("Error iniciando login PTY ({provider}): {e}"))?;
+    drop(pair.slave);
+
+    let mut killer = child.clone_killer();
+    let mut reader = pair
+        .master
+        .try_clone_reader()
+        .map_err(|e| format!("Error leyendo PTY ({provider}): {e}"))?;
+    let mut writer = pair
+        .master
+        .take_writer()
+        .map_err(|e| format!("Error escribiendo PTY ({provider}): {e}"))?;
+    drop(pair.master);
+
+    let app_clone = app.clone();
+    let prov = provider.to_string();
+    let opened_url = Arc::new(AtomicBool::new(false));
+    let sent_code = Arc::new(AtomicBool::new(false));
+    let opened_r = Arc::clone(&opened_url);
+    let sent_r = Arc::clone(&sent_code);
+
+    let reader_handle = tokio::task::spawn_blocking(move || {
+        let mut collected = String::new();
+        let mut line_buf = String::new();
+        let mut buf = [0u8; 2048];
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    let text = String::from_utf8_lossy(&buf[..n]);
+                    collected.push_str(&text);
+                    line_buf.push_str(&text);
+                    while let Some(pos) = line_buf.find(['\n', '\r']) {
+                        let line = line_buf[..pos].to_string();
+                        line_buf = line_buf[pos + 1..].to_string();
+                        if !line.trim().is_empty() {
+                            process_login_line(&app_clone, &prov, &line, &opened_r, &sent_r);
+                            let lower = strip_ansi(&line).to_lowercase();
+                            if lower.contains("press enter") {
+                                let _ = writer.write_all(b"\n");
+                                let _ = writer.flush();
+                            }
+                        }
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        if !line_buf.trim().is_empty() {
+            process_login_line(&app_clone, &prov, &line_buf, &opened_r, &sent_r);
+        }
+        collected
+    });
+
+    let wait_handle = tokio::task::spawn_blocking(move || child.wait());
+    let wait_res = match timeout(Duration::from_secs(timeout_secs), wait_handle).await {
+        Ok(res) => res
+            .map_err(|e| format!("Error esperando proceso de login: {e}"))?
+            .map_err(|e| format!("Error en proceso de login: {e}"))?,
+        Err(_) => {
+            let _ = killer.kill();
+            return Err(format!("Tiempo de espera agotado al iniciar sesión en {provider}."));
+        }
+    };
+
+    let output = reader_handle.await.unwrap_or_default();
+    Ok((wait_res.success(), strip_ansi(&output)))
+}
+
+fn failed_login_result(provider: &str, detail: &str, fallback_msg: &str) -> BrowserLoginResult {
+    let clean = detail.trim();
+    BrowserLoginResult {
+        ok: false,
+        message: if clean.is_empty() {
+            fallback_msg.to_string()
+        } else {
+            clean.to_string()
+        },
+        user_code: None,
+        verification_uri: None,
+        needs_terminal_cmd: Some(terminal_fallback_cmd(provider).to_string()),
+    }
+}
+
 pub async fn provider_browser_login(
     app: AppHandle,
     provider: &str,
 ) -> Result<BrowserLoginResult, String> {
     match provider {
         "claude" => {
+            emit_auth_status(&app, "claude", "Preparando Claude CLI…");
             let bin = ensure_npm_cli(&app, "claude", "@anthropic-ai/claude-code").await?;
+            emit_auth_status(&app, "claude", "Abriendo navegador…");
             emit_log(&app, "info", "auth", "Abriendo navegador para iniciar sesión en Claude...");
-            let mut cmd = tokio::process::Command::new(&bin);
-            cmd.args(["auth", "login", "--claudeai"])
-                .env("PATH", enriched_path())
-                .env_remove("CLAUDECODE");
 
-            let (ok, out_text, err_text) = run_streaming_login(&app, "claude", cmd, 180).await?;
+            let (ok, output) = run_pty_streaming_login(
+                &app,
+                "claude",
+                &bin,
+                claude_login_args(),
+                &["CLAUDECODE"],
+                180,
+            )
+            .await?;
+
             if !ok {
-                let detail = [err_text.trim(), out_text.trim()]
-                    .into_iter()
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                return Err(if detail.is_empty() {
-                    "No se pudo completar el inicio de sesión en Claude.".to_string()
-                } else {
-                    detail
-                });
+                return Ok(failed_login_result(
+                    "claude",
+                    &output,
+                    "No se pudo completar el inicio de sesión en Claude.",
+                ));
             }
             emit_log(&app, "ok", "auth", "Sesión de Claude iniciada en el navegador.");
             Ok(BrowserLoginResult {
@@ -757,23 +1137,48 @@ pub async fn provider_browser_login(
             })
         }
         "chatgpt" => {
+            emit_auth_status(&app, "chatgpt", "Preparando Codex CLI…");
             let bin = ensure_npm_cli(&app, "codex", "@openai/codex").await?;
+            emit_auth_status(&app, "chatgpt", "Abriendo navegador…");
             emit_log(&app, "info", "auth", "Abriendo navegador para iniciar sesión en ChatGPT...");
-            let mut cmd = tokio::process::Command::new(&bin);
-            cmd.args(["login"]).env("PATH", enriched_path());
 
-            let (ok, out_text, err_text) = run_streaming_login(&app, "chatgpt", cmd, 180).await?;
+            let (mut ok, mut output) = run_pty_streaming_login(
+                &app,
+                "chatgpt",
+                &bin,
+                codex_login_args(false),
+                &[],
+                180,
+            )
+            .await?;
+
+            if !ok && should_retry_codex_device_auth(&output) {
+                emit_auth_status(&app, "chatgpt", "Reintentando con --device-auth…");
+                emit_log(
+                    &app,
+                    "info",
+                    "auth",
+                    "Puerto de callback ocupado; reintentando ChatGPT con --device-auth...",
+                );
+                let retry = run_pty_streaming_login(
+                    &app,
+                    "chatgpt",
+                    &bin,
+                    codex_login_args(true),
+                    &[],
+                    180,
+                )
+                .await?;
+                ok = retry.0;
+                output = retry.1;
+            }
+
             if !ok {
-                let detail = [err_text.trim(), out_text.trim()]
-                    .into_iter()
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                return Err(if detail.is_empty() {
-                    "No se pudo completar el inicio de sesión en ChatGPT.".to_string()
-                } else {
-                    detail
-                });
+                return Ok(failed_login_result(
+                    "chatgpt",
+                    &output,
+                    "No se pudo completar el inicio de sesión en ChatGPT.",
+                ));
             }
             emit_log(&app, "ok", "auth", "Sesión de ChatGPT iniciada en el navegador.");
             Ok(BrowserLoginResult {
@@ -785,27 +1190,29 @@ pub async fn provider_browser_login(
             })
         }
         "gemini" => {
+            emit_auth_status(&app, "gemini", "Preparando Gemini CLI…");
             let bin = ensure_npm_cli(&app, "gemini", "@google/gemini-cli").await?;
             ensure_gemini_oauth_settings()?;
+            emit_auth_status(&app, "gemini", "Abriendo Google OAuth…");
             emit_log(&app, "info", "auth", "Iniciando sesión con Google en el navegador para Gemini...");
 
-            let mut cmd = tokio::process::Command::new(&bin);
-            cmd.args(["--skip-trust", "-p", "Respond with OK"])
-                .env("PATH", enriched_path());
+            let (ok, output) = run_pty_streaming_login(
+                &app,
+                "gemini",
+                &bin,
+                gemini_login_args(),
+                &[],
+                180,
+            )
+            .await?;
 
-            let (ok, out_text, err_text) = run_streaming_login(&app, "gemini", cmd, 180).await?;
             let sess = detect_gemini_session();
             if !ok && !sess.connected {
-                let detail = [err_text.trim(), out_text.trim()]
-                    .into_iter()
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                return Err(if detail.is_empty() {
-                    "No se pudo completar el inicio de sesión con Google.".to_string()
-                } else {
-                    detail
-                });
+                return Ok(failed_login_result(
+                    "gemini",
+                    &output,
+                    "No se pudo completar el inicio de sesión con Google.",
+                ));
             }
 
             emit_log(&app, "ok", "auth", "Sesión de Google / Gemini iniciada.");
@@ -818,30 +1225,39 @@ pub async fn provider_browser_login(
             })
         }
         "github" => {
+            emit_auth_status(&app, "github", "Preparando GitHub CLI…");
             let gh = if let Some(existing) = which_cli("gh") {
                 existing
             } else if let Some(brew) = which_cli("brew") {
+                emit_auth_status(&app, "github", "Instalando gh con Homebrew…");
                 emit_log(&app, "info", "auth", "Instalando GitHub CLI (gh) con Homebrew...");
-                let out = tokio::process::Command::new(&brew)
-                    .args(["install", "gh"])
-                    .env("PATH", enriched_path())
+                let out = build_async_cli_command(&brew, &["install", "gh"])
                     .output()
                     .await
                     .map_err(|e| format!("Error ejecutando brew install gh: {e}"))?;
                 if !out.status.success() {
-                    return Err("No se pudo instalar GitHub CLI (`gh`) con Homebrew.".to_string());
+                    return Ok(failed_login_result(
+                        "github",
+                        "No se pudo instalar GitHub CLI (`gh`) con Homebrew.",
+                        "No se pudo instalar GitHub CLI (`gh`) con Homebrew.",
+                    ));
                 }
                 which_cli("gh").ok_or_else(|| "No se encontró `gh` tras instalarlo.".to_string())?
             } else {
-                return Err(
-                    "No se encontró GitHub CLI (`gh`) ni Homebrew. Instala GitHub CLI (cli.github.com) o pega un GitHub PAT en 'Opcional · API Keys / Tokens'."
-                        .to_string(),
-                );
+                return Ok(failed_login_result(
+                    "github",
+                    "No se encontró GitHub CLI (`gh`) ni Homebrew. Instala GitHub CLI (cli.github.com) o pega un GitHub PAT en 'Opcional · API Keys / Tokens'.",
+                    "Falta GitHub CLI (`gh`).",
+                ));
             };
 
+            emit_auth_status(&app, "github", "Abriendo GitHub en navegador…");
             emit_log(&app, "info", "auth", "Abriendo navegador para iniciar sesión en GitHub...");
-            let mut child = tokio::process::Command::new(&gh)
-                .args([
+            let (ok, output) = run_pty_streaming_login(
+                &app,
+                "github",
+                &gh,
+                &[
                     "auth",
                     "login",
                     "--hostname",
@@ -851,126 +1267,18 @@ pub async fn provider_browser_login(
                     "--web",
                     "-s",
                     "read:user,repo",
-                ])
-                .env("PATH", enriched_path())
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .map_err(|e| format!("Error iniciando gh auth login: {e}"))?;
+                ],
+                &[],
+                180,
+            )
+            .await?;
 
-            let stdin_shared = Arc::new(tokio::sync::Mutex::new(child.stdin.take()));
-            let sent_code = Arc::new(AtomicBool::new(false));
-            let stderr = child.stderr.take();
-            let stdout = child.stdout.take();
-
-            let app_ev = app.clone();
-            let sent_err = Arc::clone(&sent_code);
-            let stdin_err = Arc::clone(&stdin_shared);
-            let stderr_task = tokio::spawn(async move {
-                let mut collected = String::new();
-                if let Some(se) = stderr {
-                    let mut lines = BufReader::new(se).lines();
-                    while let Ok(Some(line)) = lines.next_line().await {
-                        collected.push_str(&line);
-                        collected.push('\n');
-                        if !sent_err.load(Ordering::SeqCst) {
-                            if let Some(code) = extract_device_code(&line) {
-                                if !sent_err.swap(true, Ordering::SeqCst) {
-                                    let _ = app_ev.emit(
-                                        "auth://device-code",
-                                        DeviceCodeEvent {
-                                            provider: "github".to_string(),
-                                            user_code: code,
-                                            verification_uri: "https://github.com/login/device"
-                                                .to_string(),
-                                        },
-                                    );
-                                    let _ = open::that("https://github.com/login/device");
-                                    let mut guard = stdin_err.lock().await;
-                                    if let Some(ref mut si) = *guard {
-                                        let _ = si.write_all(b"\n").await;
-                                        let _ = si.flush().await;
-                                    }
-                                }
-                            }
-                        }
-                        if line.to_lowercase().contains("press enter") {
-                            let mut guard = stdin_err.lock().await;
-                            if let Some(ref mut si) = *guard {
-                                let _ = si.write_all(b"\n").await;
-                                let _ = si.flush().await;
-                            }
-                        }
-                    }
-                }
-                collected
-            });
-
-            let app_ev2 = app.clone();
-            let sent_out = Arc::clone(&sent_code);
-            let stdin_out = Arc::clone(&stdin_shared);
-            let stdout_task = tokio::spawn(async move {
-                let mut collected = String::new();
-                if let Some(so) = stdout {
-                    let mut lines = BufReader::new(so).lines();
-                    while let Ok(Some(line)) = lines.next_line().await {
-                        collected.push_str(&line);
-                        collected.push('\n');
-                        if !sent_out.load(Ordering::SeqCst) {
-                            if let Some(code) = extract_device_code(&line) {
-                                if !sent_out.swap(true, Ordering::SeqCst) {
-                                    let _ = app_ev2.emit(
-                                        "auth://device-code",
-                                        DeviceCodeEvent {
-                                            provider: "github".to_string(),
-                                            user_code: code,
-                                            verification_uri: "https://github.com/login/device"
-                                                .to_string(),
-                                        },
-                                    );
-                                    let _ = open::that("https://github.com/login/device");
-                                    let mut guard = stdin_out.lock().await;
-                                    if let Some(ref mut si) = *guard {
-                                        let _ = si.write_all(b"\n").await;
-                                        let _ = si.flush().await;
-                                    }
-                                }
-                            }
-                        }
-                        if line.to_lowercase().contains("press enter") {
-                            let mut guard = stdin_out.lock().await;
-                            if let Some(ref mut si) = *guard {
-                                let _ = si.write_all(b"\n").await;
-                                let _ = si.flush().await;
-                            }
-                        }
-                    }
-                }
-                collected
-            });
-
-            let status = match timeout(Duration::from_secs(180), child.wait()).await {
-                Ok(res) => res.map_err(|e| e.to_string())?,
-                Err(_) => {
-                    let _ = child.kill().await;
-                    return Err("Tiempo de espera agotado al iniciar sesión en GitHub.".to_string());
-                }
-            };
-            let err_text = stderr_task.await.unwrap_or_default();
-            let out_text = stdout_task.await.unwrap_or_default();
-
-            if !status.success() {
-                let detail = [err_text.trim(), out_text.trim()]
-                    .into_iter()
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                return Err(if detail.is_empty() {
-                    "No se pudo completar el inicio de sesión en GitHub.".to_string()
-                } else {
-                    detail
-                });
+            if !ok {
+                return Ok(failed_login_result(
+                    "github",
+                    &output,
+                    "No se pudo completar el inicio de sesión en GitHub.",
+                ));
             }
 
             emit_log(&app, "ok", "auth", "Sesión de GitHub iniciada en el navegador.");
@@ -1086,5 +1394,58 @@ mod tests {
             Some("https://accounts.google.com/o/oauth2/v2/auth?foo=1".to_string())
         );
         assert_eq!(extract_https_url("no link here"), None);
+    }
+
+    #[test]
+    fn test_parse_node_major_and_support() {
+        assert_eq!(parse_node_major("v18.20.4"), Some(18));
+        assert_eq!(parse_node_major("v20.11.0\n"), Some(20));
+        assert_eq!(parse_node_major("v22.1.0"), Some(22));
+        assert_eq!(parse_node_major("invalid"), None);
+        assert!(!node_major_supported(18));
+        assert!(node_major_supported(20));
+        assert!(node_major_supported(22));
+    }
+
+    #[test]
+    fn test_strip_ansi_and_extract_https_url_variants() {
+        let ansi = "\x1b[36mOpen\x1b[0m (\x1b[4mhttps://claude.ai/oauth/authorize?code=1\x1b[0m)";
+        assert_eq!(
+            strip_ansi(ansi),
+            "Open (https://claude.ai/oauth/authorize?code=1)"
+        );
+        assert_eq!(
+            extract_https_url(ansi),
+            Some("https://claude.ai/oauth/authorize?code=1".to_string())
+        );
+        assert_eq!(
+            extract_https_url("<https://auth.openai.com/authorize?x=1>"),
+            Some("https://auth.openai.com/authorize?x=1".to_string())
+        );
+        assert_eq!(
+            extract_https_url("\"https://accounts.google.com/o/oauth2/auth?x=2\""),
+            Some("https://accounts.google.com/o/oauth2/auth?x=2".to_string())
+        );
+        let osc8 = "Click \x1b]8;;https://github.com/login/device\x07here\x1b]8;;\x07";
+        assert_eq!(
+            extract_https_url(osc8),
+            Some("https://github.com/login/device".to_string())
+        );
+    }
+
+    #[test]
+    fn test_extract_device_code_with_ansi() {
+        let line = "\x1b[1m! First copy your one-time code: \x1b[32mA1B2-C3D4\x1b[0m";
+        assert_eq!(extract_device_code(line), Some("A1B2-C3D4".to_string()));
+    }
+
+    #[test]
+    fn test_provider_login_args_and_codex_retry() {
+        assert_eq!(claude_login_args(), &["auth", "login", "--claudeai"]);
+        assert_eq!(codex_login_args(false), &["login"]);
+        assert_eq!(codex_login_args(true), &["login", "--device-auth"]);
+        assert!(!gemini_login_args().contains(&"--skip-trust"));
+        assert!(should_retry_codex_device_auth("Error: EADDRINUSE 127.0.0.1:1455"));
+        assert!(!should_retry_codex_device_auth("User cancelled"));
     }
 }

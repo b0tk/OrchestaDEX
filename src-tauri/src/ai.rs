@@ -8,7 +8,7 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::oneshot;
 
 use crate::auth::{ensure_npm_cli, keychain_get};
-use crate::discovery::{enriched_path, which_cli};
+use crate::discovery::{build_async_cli_command, which_cli};
 use crate::gentle::compile_gentle_prompt;
 use crate::logs::emit_log;
 use crate::migration::active_migrated_context_prompt;
@@ -452,13 +452,13 @@ async fn stream_claude_cli(
         .ok_or_else(|| "Inicia sesión con Claude en Cuentas e IAs para activar Claude.".to_string())?;
     let combined = build_cli_prompt(messages, system_prompt);
 
-    let mut cmd = tokio::process::Command::new(bin);
-    cmd.args(["-p", &combined, "--output-format", "text"])
-        .env("PATH", enriched_path())
-        .env_remove("CLAUDECODE");
+    let mut args = vec!["-p", combined.as_str(), "--output-format", "text"];
     if !model.trim().is_empty() && model != "default" {
-        cmd.args(["--model", model]);
+        args.push("--model");
+        args.push(model);
     }
+    let mut cmd = build_async_cli_command(&bin, &args);
+    cmd.env_remove("CLAUDECODE");
     stream_cli_lines(app, run_id, stage, cmd, "Claude").await
 }
 
@@ -474,12 +474,13 @@ async fn stream_codex_cli(
         .ok_or_else(|| "Inicia sesión con ChatGPT en Cuentas e IAs para activar Codex/ChatGPT.".to_string())?;
     let combined = build_cli_prompt(messages, system_prompt);
 
-    let mut cmd = tokio::process::Command::new(bin);
-    cmd.args(["exec", "--skip-git-repo-check"]);
+    let mut args = vec!["exec", "--skip-git-repo-check"];
     if !model.trim().is_empty() && model != "default" {
-        cmd.args(["-m", model]);
+        args.push("-m");
+        args.push(model);
     }
-    cmd.arg(&combined).env("PATH", enriched_path());
+    args.push(combined.as_str());
+    let cmd = build_async_cli_command(&bin, &args);
     stream_cli_lines(app, run_id, stage, cmd, "ChatGPT / Codex").await
 }
 
@@ -497,11 +498,12 @@ async fn stream_gemini_cli(
     };
     let combined = build_cli_prompt(messages, system_prompt);
 
-    let mut cmd = tokio::process::Command::new(bin);
-    cmd.args(["-p", &combined]).env("PATH", enriched_path());
+    let mut args = vec!["-p", combined.as_str()];
     if !model.trim().is_empty() && model != "default" {
-        cmd.args(["-m", model]);
+        args.push("-m");
+        args.push(model);
     }
+    let cmd = build_async_cli_command(&bin, &args);
     stream_cli_lines(app, run_id, stage, cmd, "Gemini").await
 }
 
@@ -524,12 +526,18 @@ async fn stream_agy_cli(
         model.to_string()
     };
 
-    let mut cmd = tokio::process::Command::new(bin);
-    cmd.args(["-p", &combined, "--output-format", "text", "--disable-slash-commands"])
-        .env("PATH", enriched_path());
+    let mut args = vec![
+        "-p",
+        combined.as_str(),
+        "--output-format",
+        "text",
+        "--disable-slash-commands",
+    ];
     if !resolved_model.trim().is_empty() && resolved_model != "default" {
-        cmd.args(["--model", &resolved_model]);
+        args.push("--model");
+        args.push(resolved_model.as_str());
     }
+    let cmd = build_async_cli_command(&bin, &args);
     stream_cli_lines(app, run_id, stage, cmd, "Gemini / Antigravity").await
 }
 
