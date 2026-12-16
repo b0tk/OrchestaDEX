@@ -11,17 +11,18 @@ mod skills_plugins;
 mod ssh;
 mod terminal;
 mod updater;
+mod usage;
 mod workspace;
 
 use ai::{AiManager, ChatMessage, ModelTarget};
 use auth::{AuthStatus, BrowserLoginResult, GitHubProfile};
 use conversations::{ConversationSummary, SavedConversation};
-use updater::UpdateCheckResult;
 use discovery::DiscoveryReport;
 use skills_plugins::{GitHubSkillResult, InstalledSkill, PluginEntry};
 use ssh::{RemoteFsEntry, SshExecResult, SshHostEntry, SshTestResult};
 use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
 use terminal::TerminalManager;
+use updater::UpdateCheckResult;
 use workspace::{FsEntry, GitChangedFile, GitInfo, SearchMatch, WorkspaceFileItem};
 
 #[derive(Default)]
@@ -259,10 +260,21 @@ async fn ai_chat_stream(
     messages: Vec<ChatMessage>,
     system_context: String,
     project_root: Option<String>,
+    lite: Option<bool>,
+    fallbacks: Option<Vec<ModelTarget>>,
 ) -> Result<String, String> {
     state
         .ai
-        .chat_stream(app, run_id, target, messages, system_context, project_root)
+        .chat_stream(
+            app,
+            run_id,
+            target,
+            messages,
+            system_context,
+            project_root,
+            lite.unwrap_or(false),
+            fallbacks.unwrap_or_default(),
+        )
         .await
 }
 
@@ -277,6 +289,7 @@ async fn ai_orchestrate(
     reviewer: Option<ModelTarget>,
     system_context: String,
     project_root: Option<String>,
+    fallbacks: Option<Vec<ModelTarget>>,
 ) -> Result<(), String> {
     state
         .ai
@@ -289,8 +302,36 @@ async fn ai_orchestrate(
             reviewer,
             system_context,
             project_root,
+            fallbacks.unwrap_or_default(),
         )
         .await
+}
+
+#[tauri::command]
+fn get_usage() -> Vec<usage::UsageView> {
+    usage::snapshot()
+}
+
+#[tauri::command]
+fn set_usage_budget(
+    app: AppHandle,
+    key: String,
+    budget_tokens: u64,
+    window_hours: u32,
+) -> Vec<usage::UsageView> {
+    usage::with_store(
+        |s, now| s.set_budget(&key, budget_tokens, window_hours, now),
+        true,
+    );
+    ai::emit_usage(&app);
+    usage::snapshot()
+}
+
+#[tauri::command]
+fn reset_usage(app: AppHandle, key: String) -> Vec<usage::UsageView> {
+    usage::with_store(|s, now| s.reset(&key, now), true);
+    ai::emit_usage(&app);
+    usage::snapshot()
 }
 
 #[tauri::command]
@@ -406,7 +447,9 @@ async fn export_migration_bundle(
 }
 
 #[tauri::command]
-async fn import_migration_bundle(app: AppHandle) -> Result<Option<migration::MigrationResult>, String> {
+async fn import_migration_bundle(
+    app: AppHandle,
+) -> Result<Option<migration::MigrationResult>, String> {
     migration::import_migration_bundle(&app).await
 }
 
@@ -416,7 +459,9 @@ fn get_project_config(project_path: String) -> project_config::ProjectStatePaylo
 }
 
 #[tauri::command]
-fn save_project_config(config: project_config::ProjectConfig) -> Result<project_config::ProjectStatePayload, String> {
+fn save_project_config(
+    config: project_config::ProjectConfig,
+) -> Result<project_config::ProjectStatePayload, String> {
     project_config::save_project_config(config)
 }
 
@@ -586,6 +631,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_platform_os,
+            get_usage,
+            set_usage_budget,
+            reset_usage,
             pick_folder,
             list_recent_projects,
             add_recent_project,

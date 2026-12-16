@@ -472,17 +472,18 @@ function renderTextSegment(raw) {
         items.push(`<li>${renderInlineMarkdown(escapeHtml(lines[i].trim().replace(/^[-*]\s+/, "")))}</li>`);
         i++;
       }
-      out.push(`<ul class="md-list">${items.join("")}</ul>`);
+      out.push(`<ul class="md-list md-ul">${items.join("")}</ul>`);
       continue;
     }
 
     if (/^\d+\.\s+/.test(trimmed)) {
+      const start = Number(trimmed.match(/^(\d+)\./)[1]) || 1;
       const items = [];
       while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
         items.push(`<li>${renderInlineMarkdown(escapeHtml(lines[i].trim().replace(/^\d+\.\s+/, "")))}</li>`);
         i++;
       }
-      out.push(`<ol class="md-list">${items.join("")}</ol>`);
+      out.push(`<ol class="md-list md-ol"${start > 1 ? ` start="${start}"` : ""}>${items.join("")}</ol>`);
       continue;
     }
 
@@ -575,4 +576,96 @@ export function buildHistoryDigestForOrchestrator(messages = [], maxTurns = 6) {
   }
   if (!lines.length) return "";
   return `Historial reciente de esta conversación:\n${lines.join("\n\n")}`;
+}
+
+// ==================== v0.3.1 · Ruteo automático por pregunta y tokens ====================
+
+const USAGE_KEY_BY_PROVIDER = {
+  claude_cli: "claude",
+  codex_cli: "chatgpt",
+  gemini_cli: "google",
+  agy_cli: "google",
+  anthropic: "anthropic_api",
+  openai: "openai_api",
+  gemini: "gemini_api",
+  ollama: "local",
+  local_openai: "local",
+};
+
+export function usageKeyForProvider(provider) {
+  return USAGE_KEY_BY_PROVIDER[provider] || "otros";
+}
+
+/** rapida = pregunta corta / prosa · codigo = cambios o dudas de código · compleja = diseño, varios pasos o mucho texto */
+export function classifyPrompt(text) {
+  const t = String(text || "");
+  const complex =
+    /(arquitectura|diseñ[ae]|planific|migra|refactoriz|audita|analiza (el|todo|la)|varios archivos|paso a paso|estrategia|compar[ae]|optimiza todo|desde cero)/i;
+  const code =
+    /```|\b(function|func|class|def|error|bug|fix|arregla|corrige|implementa|compila|test|script|código|codigo|code|stack ?trace|exception|lua|javascript|js|c#|java|sql|api|endpoint|regex|nginx|systemctl|bash)\b|[{};]\s*$|\w+\.(js|ts|lua|cs|java|rs|py|json|cfg|yml|yaml|sh)\b/im;
+  if (t.length > 1200 || complex.test(t)) return "compleja";
+  if (code.test(t)) return "codigo";
+  return t.length <= 400 ? "rapida" : "codigo";
+}
+
+/** fast (barato/rápido) · balanced · deep (más capaz y más caro en tokens) */
+export function modelTier(m) {
+  const s = `${m?.id || ""} ${m?.model || ""} ${m?.label || ""}`.toLowerCase();
+  if (/(haiku|flash|-low\b|\blow\b|[-\s]mini\b|nano|small|\b[1-8]b\b|:[1-8]b)/.test(s)) return "fast";
+  if (/(opus|\bpro\b|-pro\b|xhigh|-high\b|\bhigh\b|\bo3\b(?!-mini)|\bo1\b)/.test(s)) return "deep";
+  return "balanced";
+}
+
+const TIER_FIT = {
+  rapida: { fast: 1, balanced: 0.6, deep: 0.25 },
+  codigo: { balanced: 1, deep: 0.75, fast: 0.45 },
+  compleja: { deep: 1, balanced: 0.7, fast: 0.2 },
+};
+
+function usageFor(model, usageList) {
+  const key = usageKeyForProvider(model?.provider);
+  const u = (Array.isArray(usageList) ? usageList : []).find((x) => x.key === key);
+  if (key === "local") return { ratio: 0.85, exhausted: false }; // ilimitada, pero suele ser menos capaz
+  if (!u) return { ratio: 1, exhausted: false };
+  return { ratio: Number(u.remaining_ratio) || 0, exhausted: Boolean(u.exhausted) };
+}
+
+/** Ordena modelos del más conveniente al menos conveniente para la tarea. Los agotados van al final. */
+export function rankModelsForTask(models, usageList, task = "codigo") {
+  const fit = TIER_FIT[task] || TIER_FIT.codigo;
+  return (Array.isArray(models) ? models : [])
+    .map((m, idx) => {
+      const u = usageFor(m, usageList);
+      const score = u.exhausted ? -1 : 0.6 * (fit[modelTier(m)] ?? 0.5) + 0.4 * u.ratio;
+      return { m, score, idx };
+    })
+    .sort((a, b) => b.score - a.score || a.idx - b.idx)
+    .map((x) => x.m);
+}
+
+/** Pipeline Auto: planner capaz, executor según la tarea, reviewer barato (o ninguno en preguntas rápidas). */
+export function pickAutoPipeline(models, usageList, prompt) {
+  const task = classifyPrompt(prompt);
+  const first = (t) => rankModelsForTask(models, usageList, t)[0]?.id || "";
+  return {
+    task,
+    planner: first(task === "rapida" ? "codigo" : "compleja"),
+    executor: first(task === "rapida" ? "rapida" : task),
+    reviewer: task === "rapida" ? "" : first("rapida"),
+  };
+}
+
+/** Alternativas para cambiar solas si la IA principal se queda sin tokens. */
+export function fallbackModels(models, usageList, task, excludeIds = [], limit = 4) {
+  const skip = new Set(excludeIds.filter(Boolean));
+  return rankModelsForTask(models, usageList, task)
+    .filter((m) => !skip.has(m.id) && !usageFor(m, usageList).exhausted)
+    .slice(0, limit);
+}
+
+export function formatTokens(n) {
+  const v = Number(n) || 0;
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(v >= 10_000_000 ? 0 : 1)}M`;
+  if (v >= 1_000) return `${Math.round(v / 1_000)}k`;
+  return String(v);
 }
