@@ -1,15 +1,29 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
+    <meta id="meta-color-scheme" name="color-scheme" content="dark light" />
     <title>OrchestaDex frente a Antigravity — Comparativa técnica y descarga</title>
     <meta
       name="description"
       content="Comparativa honesta entre OrchestaDex (Rust + Tauri v2, multi-IA cloud y local/LAN) y Antigravity: ventajas, desventajas, arquitectura y licencia no comercial."
     />
-    <link rel="icon" type="image/png" href="./assets/orchestadex-logo-static.png" />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("orchestadex-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          }
+        } catch (e) {}
+        document.documentElement.setAttribute("data-theme", theme);
+      })();
+    </script>
+    <link rel="icon" type="image/gif" href="./assets/orchestadex-logo.gif" />
+    <link rel="alternate icon" type="image/x-icon" href="./assets/icon.ico" />
+    <link rel="apple-touch-icon" href="./assets/orchestadex-logo-static.png" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
@@ -18,13 +32,21 @@
     <header class="site-header">
       <div class="container header-inner">
         <a class="brand-link" href="#contenido">
-          <img
-            src="./assets/orchestadex-logo-static.png"
-            alt=""
-            width="28"
-            height="28"
-            class="brand-mark"
-          />
+          <span class="app-icon app-icon--sm" aria-hidden="true">
+            <picture>
+              <source
+                srcset="./assets/orchestadex-logo-static.png"
+                media="(prefers-reduced-motion: reduce)"
+              />
+              <img
+                src="./assets/orchestadex-logo.gif"
+                alt=""
+                width="30"
+                height="30"
+                class="app-icon-img"
+              />
+            </picture>
+          </span>
           <span class="brand-text">Orchesta<span class="brand-accent">Dex</span></span>
         </a>
         <nav aria-label="Principal" class="main-nav">
@@ -35,20 +57,82 @@
             <li><a href="#licencia">Licencia</a></li>
           </ul>
         </nav>
-        <a
-          class="btn-outline"
-          href="https://github.com/b0tk/OrchestaDEX"
-          target="_blank"
-          rel="noopener noreferrer"
-          >GitHub</a
-        >
+        <div class="header-actions">
+          <button
+            id="btn-theme-toggle"
+            class="theme-toggle"
+            type="button"
+            aria-pressed="true"
+            aria-label="Modo oscuro activo. Cambiar a modo claro"
+            title="Cambiar entre modo oscuro y modo claro"
+          >
+            <svg
+              class="theme-icon theme-icon--moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+            <svg
+              class="theme-icon theme-icon--sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+            </svg>
+            <span id="theme-label" class="theme-label">Oscuro</span>
+          </button>
+          <a
+            class="btn-outline"
+            href="https://github.com/b0tk/OrchestaDEX"
+            target="_blank"
+            rel="noopener noreferrer"
+            >GitHub</a
+          >
+        </div>
       </div>
     </header>
 
     <main id="contenido" tabindex="-1">
       <section class="hero">
-        <div class="container hero-grid">
+        <div class="container hero-inner">
           <div class="hero-copy">
+            <div class="hero-brand-row">
+              <span class="app-icon app-icon--hero">
+                <picture>
+                  <source
+                    srcset="./assets/orchestadex-logo-static.png"
+                    media="(prefers-reduced-motion: reduce)"
+                  />
+                  <img
+                    src="./assets/orchestadex-logo.gif"
+                    alt="Ícono animado de OrchestaDex"
+                    width="56"
+                    height="56"
+                    class="app-icon-img"
+                  />
+                </picture>
+              </span>
+              <div class="hero-meta">
+                <span class="hero-kicker">Rust + Tauri v2 · Multi-IA Cloud y Local</span>
+                <span class="hero-subkicker">macOS · Windows · Linux</span>
+              </div>
+            </div>
             <h1>Orquestación multi-IA en Rust frente a la experiencia Antigravity</h1>
             <p class="hero-lead">
               <strong>OrchestaDex</strong> adopta la claridad visual de Antigravity en una app nativa
@@ -69,24 +153,6 @@
             <div class="quick-cmd" aria-label="Comando rápido de compilación">
               <code id="clone-cmd">git clone https://github.com/b0tk/OrchestaDEX.git</code>
               <button id="btn-copy-clone" class="btn-copy" type="button">Copiar</button>
-            </div>
-          </div>
-
-          <div class="hero-visual">
-            <div class="orb-frame">
-              <picture>
-                <source
-                  srcset="./assets/orchestadex-logo-static.png"
-                  media="(prefers-reduced-motion: reduce)"
-                />
-                <img
-                  src="./assets/orchestadex-logo.gif"
-                  alt="Animación del logotipo tridimensional de OrchestaDex"
-                  width="360"
-                  height="360"
-                  class="hero-gif"
-                />
-              </picture>
             </div>
           </div>
         </div>
