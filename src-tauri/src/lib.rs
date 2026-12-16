@@ -221,6 +221,16 @@ async fn provider_browser_login(
 }
 
 #[tauri::command]
+fn provider_login_cancel(provider: String) -> bool {
+    auth::cancel_provider_login(&provider)
+}
+
+#[tauri::command]
+fn provider_login_input(provider: String, text: String) -> Result<(), String> {
+    auth::send_provider_login_input(&provider, &text)
+}
+
+#[tauri::command]
 fn provider_logout(app: AppHandle, provider: String) -> Result<(), String> {
     auth::provider_logout(&app, &provider)
 }
@@ -458,6 +468,16 @@ async fn check_github_update() -> Result<UpdateCheckResult, String> {
 }
 
 #[tauri::command]
+async fn install_update(app: AppHandle, url: String) -> Result<String, String> {
+    updater::install_update(app, url).await
+}
+
+#[tauri::command]
+fn app_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
+#[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
     updater::open_external_url(&url)
 }
@@ -600,6 +620,8 @@ pub fn run() {
             get_auth_status,
             save_provider_key,
             provider_browser_login,
+            provider_login_cancel,
+            provider_login_input,
             provider_logout,
             open_provider_web,
             github_token_login,
@@ -634,6 +656,8 @@ pub fn run() {
             rename_conversation,
             delete_conversation,
             check_github_update,
+            install_update,
+            app_version,
             open_external_url,
             open_antigravity_window,
             focus_main_window,

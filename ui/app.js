@@ -51,6 +51,8 @@ const state = {
   activeMigratedContext: null,
   authErrors: {},
   authStatusText: {},
+  authBusy: {},
+  authUrl: {},
   updateInfo: null,
 };
 
@@ -1574,41 +1576,56 @@ function renderLeftSidebar() {
 
     const renderProviderCard = (id, title, connected, account, badge, extraNote = "") => {
       const errInfo = state.authErrors?.[id];
+      const busy = Boolean(state.authBusy?.[id]);
       const liveStatus = state.authStatusText?.[id];
+      const url = state.authUrl?.[id];
+      const sub = connected
+        ? account || "Conectado"
+        : busy
+          ? liveStatus || "Esperando al navegador…"
+          : "No conectado";
+      let actions;
+      if (connected) {
+        actions = `<button class="btn-ghost" data-logout-provider="${escapeHtml(id)}" type="button">Salir</button>`;
+      } else if (busy) {
+        actions = `<button class="btn-ghost" data-cancel-login="${escapeHtml(id)}" type="button">Cancelar</button>`;
+      } else {
+        actions = `<button class="btn-primary-sm" data-login-provider="${escapeHtml(id)}" type="button">Conectar</button>`;
+      }
       return `
-      <div class="side-card" data-provider-card="${escapeHtml(id)}">
-        <div class="account-row">
-          <div class="account-id">
-            <span class="dot ${connected ? "dot--ok" : "dot--off"}"></span>
+      <div class="acct" data-provider-card="${escapeHtml(id)}">
+        <div class="acct-row">
+          <span class="dot ${connected ? "dot--ok" : busy ? "dot--busy" : "dot--off"}"></span>
+          <div class="acct-text">
             <strong>${escapeHtml(title)}</strong>
+            <span class="muted-xs">${escapeHtml(sub)}</span>
           </div>
-          ${badge ? `<span class="chip chip--muted">${escapeHtml(badge)}</span>` : ""}
+          ${actions}
         </div>
-        <span class="${connected ? "account-email" : "muted-xs"}">
-          ${connected ? escapeHtml(account || "Sesión activa") : escapeHtml(liveStatus || "Sin iniciar sesión")}
-        </span>
-        ${extraNote ? `<span class="muted-xs">${escapeHtml(extraNote)}</span>` : ""}
-        <div class="row-gap">
-          ${
-            connected
-              ? `<button class="btn-xs" data-web-provider="${escapeHtml(id)}" title="Abre la web oficial en tu navegador del sistema (no sustituye el login de OrchestaDex)" type="button">Navegador</button>
-                 <button class="btn-xs" data-logout-provider="${escapeHtml(id)}" type="button">Cerrar sesión</button>`
-              : `<button class="btn-primary-sm" data-login-provider="${escapeHtml(id)}" type="button">Iniciar sesión (Navegador)</button>
-                 <button class="btn-xs" data-web-provider="${escapeHtml(id)}" title="Abre la web oficial en tu navegador del sistema (no sustituye el login de OrchestaDex)" type="button">Navegador</button>`
-          }
-        </div>
+        ${extraNote && !busy ? `<span class="muted-xs">${escapeHtml(extraNote)}</span>` : ""}
         ${
-          errInfo
+          busy
+            ? `<div class="acct-extra">
+                 ${url ? `<button class="btn-link" data-copy-login-url="${escapeHtml(id)}" type="button">¿No se abrió? Copiar enlace</button>` : ""}
+                 ${
+                   id === "claude"
+                     ? `<div class="row-gap">
+                          <input class="input input--sm" data-login-code-input="${escapeHtml(id)}" placeholder="Pega el código si te lo pide" />
+                          <button class="btn-ghost" data-login-code-send="${escapeHtml(id)}" type="button">Enviar</button>
+                        </div>`
+                     : ""
+                 }
+               </div>`
+            : ""
+        }
+        ${
+          errInfo && !busy
             ? `<div class="auth-error-box">
                  <div class="auth-error-text">${escapeHtml(errInfo.message)}</div>
                  <div class="row-gap">
-                   <button class="btn-xs" data-copy-auth-err="${escapeHtml(id)}" type="button">Copiar error</button>
-                   <button class="btn-xs" data-open-auth-logs="1" type="button">Ver Logs</button>
-                   ${
-                     errInfo.cmd
-                       ? `<button class="btn-primary-sm" data-term-auth="${escapeHtml(id)}" type="button">Iniciar en Terminal</button>`
-                       : ""
-                   }
+                   <button class="btn-link" data-copy-auth-err="${escapeHtml(id)}" type="button">Copiar</button>
+                   <button class="btn-link" data-open-auth-logs="1" type="button">Logs</button>
+                   ${errInfo.cmd ? `<button class="btn-link" data-term-auth="${escapeHtml(id)}" type="button">Usar terminal</button>` : ""}
                  </div>
                </div>`
             : ""
@@ -1617,30 +1634,17 @@ function renderLeftSidebar() {
     `;
     };
 
-    const nodeBlocked =
-      state.auth && (state.auth.has_npm === false || state.auth.node_supported === false);
-    const missingNpmNotice = nodeBlocked
-      ? `
-      <div class="side-card">
-        <strong>${state.auth.has_npm === false ? "Falta Node.js en este equipo" : `Node.js ${escapeHtml(state.auth.node_version || "")} no compatible`}</strong>
-        <span class="muted-xs">Se requiere Node.js 20 o superior (npm) para iniciar sesión con navegador en Claude, ChatGPT y Gemini.</span>
-        <div class="row-gap">
-          <button class="btn-primary-sm" data-web-provider="nodejs" type="button">Descargar Node.js 20+</button>
-        </div>
-      </div>
-    `
-      : "";
+    const missingNpmNotice = "";
 
     const geminiNote =
       gm?.connected && !state.discovery?.agy_cli_path
-        ? "Modelos activos: Gemini 2.5 Flash/Pro (Carbon/Hydrogen/Neon requieren Antigravity CLI)."
+        ? "Carbon/Hydrogen/Neon requieren Antigravity CLI."
         : "";
 
     body.innerHTML = `
       <div class="side-title-row">
-        <span class="side-label">Cuentas · Navegador</span>
+        <span class="side-label">Cuentas</span>
       </div>
-      <span class="muted-xs">Inicia sesión normal en tu navegador (correo y contraseña). No necesitas API keys.</span>
 
       ${missingNpmNotice}
       ${renderProviderCard("claude", "Claude", cl?.connected, cl?.account, cl?.detail)}
@@ -1661,8 +1665,7 @@ function renderLeftSidebar() {
       </div>
 
       <details class="side-card optional-api-card">
-        <summary>Opcional · API Keys / Tokens (Avanzado)</summary>
-        <span class="muted-xs">Solo si prefieres usar llaves propias en macOS Keychain.</span>
+        <summary>API keys (opcional)</summary>
         <input id="key-anthropic" class="input" type="password" placeholder="${state.auth?.has_anthropic_key ? "Anthropic Key guardada" : "Anthropic API Key (opcional)"}" />
         <input id="key-openai" class="input" type="password" placeholder="${state.auth?.has_openai_key ? "OpenAI Key guardada" : "OpenAI API Key (opcional)"}" />
         <input id="key-gemini" class="input" type="password" placeholder="${state.auth?.has_gemini_key ? "Gemini API Key guardada" : "Gemini API Key (opcional)"}" />
@@ -1674,37 +1677,66 @@ function renderLeftSidebar() {
     body.querySelectorAll("[data-login-provider]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const provider = btn.dataset.loginProvider;
-        const prevText = btn.textContent;
+        if (state.authBusy[provider]) return;
         delete state.authErrors[provider];
-        btn.disabled = true;
-        btn.textContent = "Abriendo navegador…";
-        showToast("Completa el inicio de sesión en tu navegador con tu correo y contraseña…");
+        delete state.authUrl[provider];
+        state.authBusy[provider] = true;
+        state.authStatusText[provider] = "Abriendo navegador…";
+        renderLeftSidebar();
         try {
           const res = await invoke("provider_browser_login", { provider });
-          document.getElementById("modal-backdrop")?.classList.add("hidden");
           if (res && res.ok === false) {
             state.authErrors[provider] = {
               message: res.message || "No se pudo completar el inicio de sesión.",
               cmd: res.needs_terminal_cmd || null,
             };
-            delete state.authStatusText[provider];
-            renderLeftSidebar();
-            showToast(res.message || "Error al iniciar sesión", true);
+            showToast("No se pudo iniciar sesión", true);
           } else {
-            delete state.authErrors[provider];
-            delete state.authStatusText[provider];
-            await refreshDiscoveryAndAuth();
             showToast(res?.message || "Sesión iniciada");
           }
         } catch (err) {
-          const msg = String(err);
-          state.authErrors[provider] = { message: msg, cmd: null };
-          delete state.authStatusText[provider];
-          renderLeftSidebar();
-          showToast(msg, true);
+          state.authErrors[provider] = { message: String(err), cmd: null };
         } finally {
-          btn.disabled = false;
-          btn.textContent = prevText;
+          delete state.authBusy[provider];
+          delete state.authStatusText[provider];
+          delete state.authUrl[provider];
+          await refreshDiscoveryAndAuth().catch(() => {});
+          renderLeftSidebar();
+        }
+      });
+    });
+
+    body.querySelectorAll("[data-cancel-login]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        invoke("provider_login_cancel", { provider: btn.dataset.cancelLogin }).catch(() => {});
+      });
+    });
+
+    body.querySelectorAll("[data-copy-login-url]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const url = state.authUrl?.[btn.dataset.copyLoginUrl];
+        if (!url) return;
+        try {
+          await navigator.clipboard.writeText(url);
+          showToast("Enlace copiado");
+        } catch {
+          showToast(url);
+        }
+      });
+    });
+
+    body.querySelectorAll("[data-login-code-send]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const provider = btn.dataset.loginCodeSend;
+        const input = body.querySelector(`[data-login-code-input="${provider}"]`);
+        const code = input?.value.trim();
+        if (!code) return;
+        try {
+          await invoke("provider_login_input", { provider, text: code });
+          input.value = "";
+          showToast("Código enviado");
+        } catch (err) {
+          showToast(String(err), true);
         }
       });
     });
@@ -2254,16 +2286,13 @@ function renderMessagesIntoContainer(box, emptyHtml) {
 function renderChatMessages() {
   const emptyHero = `
     <div class="ag-hero">
-      <div class="logo-orb">
-        <img class="empty-logo logo-live" src="./assets/logo-live.gif" alt="OrchestaDex" />
-      </div>
-      <h2>OrchestaDex</h2>
-      <p class="muted-xs">Orquestación multi-IA al estilo Antigravity con Neon, Hydrogen, Carbon, Claude y modelos locales. El panel de código se abre automáticamente cuando una respuesta entrega archivos o código con extensión.</p>
+      <img class="hero-logo logo-live" src="./assets/logo-live.gif" alt="" />
+      <h2 class="hero-title">¿En qué te ayudo hoy?</h2>
       <div class="ag-starter-grid">
-        <button class="ag-starter" data-ag-prompt="Analiza la arquitectura de este proyecto y propón mejoras." type="button">Analizar arquitectura del proyecto</button>
-        <button class="ag-starter" data-ag-prompt="Audita posibles bugs, seguridad y rendimiento en el código actual." type="button">Auditar bugs y seguridad</button>
-        <button class="ag-starter" data-ag-prompt="Diseña e implementa una nueva funcionalidad siguiendo TDD." type="button">Implementar feature con TDD</button>
-        <button class="ag-starter" data-ag-prompt="Revisa los cambios Git actuales y prepara un resumen de commit." type="button">Revisar cambios Git</button>
+        <button class="ag-starter" data-ag-prompt="Analiza la arquitectura de este proyecto y propón mejoras." type="button">Analizar proyecto</button>
+        <button class="ag-starter" data-ag-prompt="Audita posibles bugs, seguridad y rendimiento en el código actual." type="button">Buscar bugs</button>
+        <button class="ag-starter" data-ag-prompt="Diseña e implementa una nueva funcionalidad siguiendo TDD." type="button">Nueva feature</button>
+        <button class="ag-starter" data-ag-prompt="Revisa los cambios Git actuales y prepara un resumen de commit." type="button">Revisar cambios</button>
       </div>
     </div>
   `;
@@ -2780,42 +2809,21 @@ async function init() {
       const { provider, message } = ev.payload || {};
       if (!provider || !message) return;
       state.authStatusText[provider] = message;
-      const btn = document.querySelector(`[data-login-provider="${provider}"]`);
-      if (btn && btn.disabled) {
-        btn.textContent = message;
-      }
+      if (state.authBusy[provider] && !state.authUrl[provider]) renderLeftSidebar();
     });
     await listen("auth://login-url", (ev) => {
       const { provider, url } = ev.payload || {};
-      if (!url) return;
-      const backdrop = document.getElementById("modal-backdrop");
-      const dialog = document.getElementById("modal-dialog");
-      dialog.innerHTML = `
-        <div class="modal-head">
-          <strong>Iniciando sesión en ${escapeHtml(provider || "proveedor")}</strong>
-          <button id="lu-close" class="icon-btn" type="button">✕</button>
-        </div>
-        <div class="modal-body">
-          <p>Se abrió tu navegador. Si no apareció la pestaña, copia este enlace y ábrelo manualmente:</p>
-          <div class="muted-xs" style="word-break:break-all;user-select:all;padding:8px;border:1px solid var(--border);border-radius:8px;">${escapeHtml(url)}</div>
-        </div>
-        <div class="modal-foot">
-          <button id="lu-copy" class="btn-primary-sm" type="button">Copiar enlace</button>
-          <button id="lu-done" class="btn-xs" type="button">Cerrar</button>
-        </div>
-      `;
-      backdrop.classList.remove("hidden");
-      const closeModal = () => backdrop.classList.add("hidden");
-      document.getElementById("lu-close")?.addEventListener("click", closeModal);
-      document.getElementById("lu-done")?.addEventListener("click", closeModal);
-      document.getElementById("lu-copy")?.addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(url);
-          showToast("Enlace copiado al portapapeles");
-        } catch {
-          showToast("Copia el enlace directamente desde el recuadro");
-        }
-      });
+      if (!provider || !url) return;
+      state.authUrl[provider] = url;
+      state.authStatusText[provider] = "Completa el inicio de sesión en el navegador…";
+      if (state.authBusy[provider]) renderLeftSidebar();
+    });
+    await listen("update://progress", (ev) => {
+      const { stage, percent } = ev.payload || {};
+      const btn = document.getElementById("btn-check-update");
+      if (btn) btn.textContent = `${stage || "Actualizando"} ${percent ?? 0}%`;
+      const bar = document.getElementById("upd-progress");
+      if (bar) bar.style.width = `${percent ?? 0}%`;
     });
   }
 
@@ -2824,78 +2832,87 @@ async function init() {
   bindSplitters();
   renderChatMessages();
   renderLogs();
-  await refreshDiscoveryAndAuth();
+  invoke("app_version")
+    .then((v) => {
+      state.appVersion = v;
+      const btn = document.getElementById("btn-check-update");
+      if (btn && !state.updateInfo) btn.textContent = `v${v}`;
+    })
+    .catch(() => {});
   checkForUpdates(false).catch(() => {});
+  await refreshDiscoveryAndAuth();
 }
 
 async function checkForUpdates(openModal = false) {
   const btn = document.getElementById("btn-check-update");
-  if (openModal && btn) btn.textContent = "Verificando…";
+  if (state.updating) return;
+  if (openModal && btn) btn.textContent = "Buscando…";
+  let info;
   try {
-    const info = await invoke("check_github_update");
+    info = await invoke("check_github_update");
     state.updateInfo = info;
-    if (btn) {
-      btn.textContent = info.update_available
-        ? `Actualizar v${info.latest_version}`
-        : `v${info.current_version}`;
-      btn.classList.toggle("chip--update", Boolean(info.update_available));
-      btn.title = info.status_message;
-    }
-
-    if (openModal) {
-      const backdrop = document.getElementById("modal-backdrop");
-      const dialog = document.getElementById("modal-dialog");
-      dialog.innerHTML = `
-        <div class="modal-head">
-          <strong>Actualizaciones · OrchestaDex</strong>
-          <button id="upd-close" class="icon-btn" type="button">✕</button>
-        </div>
-        <div class="modal-body">
-          <div class="update-compare-grid">
-            <div class="side-card">
-              <span class="muted-xs">Versión local</span>
-              <strong>v${escapeHtml(info.current_version)}</strong>
-            </div>
-            <div class="side-card">
-              <span class="muted-xs">Última en GitHub</span>
-              <strong style="color:${info.update_available ? "var(--nv-primary)" : "var(--nv-text)"}">v${escapeHtml(info.latest_version)}</strong>
-            </div>
-          </div>
-          <p class="muted-xs" style="margin-top:10px">${escapeHtml(info.status_message)}</p>
-          ${
-            info.release_notes
-              ? `<pre class="md-code" style="max-height:180px;overflow:auto;white-space:pre-wrap">${escapeHtml(info.release_notes)}</pre>`
-              : ""
-          }
-        </div>
-        <div class="modal-foot">
-          <button id="upd-repo" class="btn-xs" type="button">Ver en GitHub</button>
-          ${
-            info.download_url
-              ? `<button id="upd-dl" class="btn-primary-sm" type="button">Descargar instalador</button>`
-              : ""
-          }
-        </div>
-      `;
-      backdrop.classList.remove("hidden");
-      document.getElementById("upd-close")?.addEventListener("click", () => backdrop.classList.add("hidden"));
-      document.getElementById("upd-repo")?.addEventListener("click", () => {
-        invoke("open_external_url", { url: info.release_url }).catch((e) => showToast(String(e), true));
-      });
-      document.getElementById("upd-dl")?.addEventListener("click", () => {
-        invoke("open_external_url", { url: info.download_url }).catch((e) => showToast(String(e), true));
-      });
-    }
   } catch (err) {
-    if (btn && state.updateInfo?.current_version) {
-      btn.textContent = `v${state.updateInfo.current_version}`;
-    } else if (btn) {
-      btn.textContent = "v0.2.0";
-    }
-    if (openModal) {
+    if (btn) btn.textContent = `v${state.updateInfo?.current_version || state.appVersion || ""}`;
+    if (openModal) showToast(String(err), true);
+    return;
+  }
+  if (btn) {
+    btn.textContent = info.update_available ? `Actualizar a v${info.latest_version}` : `v${info.current_version}`;
+    btn.classList.toggle("chip--update", Boolean(info.update_available));
+    btn.title = info.status_message;
+  }
+  if (!openModal) return;
+  if (!info.update_available) {
+    showToast(info.status_message);
+    return;
+  }
+
+  const backdrop = document.getElementById("modal-backdrop");
+  const dialog = document.getElementById("modal-dialog");
+  dialog.innerHTML = `
+    <div class="modal-head">
+      <strong>Actualización disponible</strong>
+      <button id="upd-close" class="icon-btn" type="button">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="upd-versions">v${escapeHtml(info.current_version)} <span class="muted-xs">→</span> <strong class="accent">v${escapeHtml(info.latest_version)}</strong></p>
+      ${info.release_notes ? `<pre class="upd-notes">${escapeHtml(info.release_notes)}</pre>` : ""}
+      <div class="upd-track"><div id="upd-progress" class="upd-bar"></div></div>
+    </div>
+    <div class="modal-foot">
+      <button id="upd-repo" class="btn-ghost" type="button">Ver en GitHub</button>
+      ${
+        info.download_url
+          ? `<button id="upd-install" class="btn-primary-sm" type="button">Actualizar ahora</button>`
+          : ""
+      }
+    </div>
+  `;
+  backdrop.classList.remove("hidden");
+  const close = () => {
+    if (!state.updating) backdrop.classList.add("hidden");
+  };
+  document.getElementById("upd-close")?.addEventListener("click", close);
+  document.getElementById("upd-repo")?.addEventListener("click", () => {
+    invoke("open_external_url", { url: info.release_url }).catch((e) => showToast(String(e), true));
+  });
+  document.getElementById("upd-install")?.addEventListener("click", async (ev) => {
+    const installBtn = ev.currentTarget;
+    installBtn.disabled = true;
+    installBtn.textContent = "Descargando…";
+    state.updating = true;
+    try {
+      const msg = await invoke("install_update", { url: info.download_url });
+      showToast(msg);
+      installBtn.textContent = "Reiniciando…";
+    } catch (err) {
+      state.updating = false;
+      installBtn.disabled = false;
+      installBtn.textContent = "Reintentar";
+      if (btn) btn.textContent = `Actualizar a v${info.latest_version}`;
       showToast(String(err), true);
     }
-  }
+  });
 }
 
 document.addEventListener("DOMContentLoaded", init);
