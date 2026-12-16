@@ -3,10 +3,14 @@ name: Build & Release OrchestaDex
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
     tags:
       - "v*"
+
+# Solo se compila al publicar un tag: así el push a main no compite con el
+# release por el runner de macOS (que a veces no se asigna y se cancela).
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -25,6 +29,7 @@ jobs:
             args: "--bundles deb,appimage"
 
     runs-on: ${{ matrix.platform }}
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v4
