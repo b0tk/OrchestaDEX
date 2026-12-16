@@ -74,7 +74,9 @@ jobs:
 
   release:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Publica aunque un build falle o se cancele (p. ej. el runner de macOS
+    # no se asigna): así .exe/.deb/.AppImage salen igual.
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     steps:
       - name: Download build artifacts
