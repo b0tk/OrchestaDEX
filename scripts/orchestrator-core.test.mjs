@@ -20,6 +20,12 @@ import {
   deriveConversationTitle,
   partitionConversationsByProject,
   buildHistoryDigestForOrchestrator,
+  classifyPrompt,
+  modelTier,
+  rankModelsForTask,
+  pickAutoPipeline,
+  fallbackModels,
+  formatTokens,
 } from "../ui/src/orchestrator-core.js";
 
 test("VS Code layout: togglePanel flips sidebar, chat and bottom panel without mutating input", () => {
@@ -136,9 +142,16 @@ test("renderSafeMarkdown protects inline code from bold parsing and renders list
   assert.equal(inline.includes("<strong>"), false);
 
   const rich = renderSafeMarkdown("- uno\n- dos\n\n1. primero\n2. segundo\n\n> nota");
-  assert.equal(rich.includes('<ul class="md-list">'), true);
-  assert.equal(rich.includes('<ol class="md-list">'), true);
+  assert.equal(rich.includes('<ul class="md-list md-ul">'), true);
+  assert.equal(rich.includes('<ol class="md-list md-ol">'), true);
   assert.equal(rich.includes('<blockquote class="md-quote">'), true);
+});
+
+test("renderSafeMarkdown keeps numbering when an ordered list is split by bullets", () => {
+  const html = renderSafeMarkdown("1. Causa\n- detalle\n\n2. Puerta\n- detalle\n\n3. Blur");
+  assert.equal(html.includes('<ol class="md-list md-ol" start="2">'), true);
+  assert.equal(html.includes('<ol class="md-list md-ol" start="3">'), true);
+  assert.equal(html.includes('<ol class="md-list md-ol">'), true);
 });
 
 test("stripFileEditMarkers removes FILE blocks while preserving prose", () => {
@@ -306,4 +319,58 @@ test("buildHistoryDigestForOrchestrator extracts user, assistant, and orchestrat
   assert.equal(digest.includes("<<<FILE:"), false);
   assert.equal(digest.includes("Asistente: Todo verificado"), true);
   assert.equal(buildHistoryDigestForOrchestrator([]), "");
+});
+
+test("classifyPrompt separa preguntas rápidas, de código y complejas", () => {
+  assert.equal(classifyPrompt("¿qué hora es en Chile?"), "rapida");
+  assert.equal(classifyPrompt("arregla el error en client.lua"), "codigo");
+  assert.equal(classifyPrompt("diseña la arquitectura del sistema de inventario"), "compleja");
+  assert.equal(classifyPrompt("x".repeat(1500)), "compleja");
+});
+
+test("modelTier reconoce modelos rápidos, balanceados y profundos", () => {
+  assert.equal(modelTier({ id: "claude_cli:haiku", model: "haiku" }), "fast");
+  assert.equal(modelTier({ id: "claude_cli:sonnet", model: "sonnet" }), "balanced");
+  assert.equal(modelTier({ id: "claude_cli:opus", model: "opus" }), "deep");
+  assert.equal(modelTier({ id: "gemini_cli:gemini-2.5-flash", model: "gemini-2.5-flash" }), "fast");
+  assert.equal(modelTier({ id: "gemini_cli:gemini-2.5-pro", model: "gemini-2.5-pro" }), "deep");
+  assert.equal(modelTier({ id: "openai:o3-mini", model: "o3-mini" }), "fast");
+});
+
+const AUTO_MODELS = [
+  { id: "claude_cli:sonnet", provider: "claude_cli", model: "sonnet" },
+  { id: "claude_cli:opus", provider: "claude_cli", model: "opus" },
+  { id: "claude_cli:haiku", provider: "claude_cli", model: "haiku" },
+  { id: "codex_cli:default", provider: "codex_cli", model: "default" },
+  { id: "gemini_cli:gemini-2.5-flash", provider: "gemini_cli", model: "gemini-2.5-flash" },
+];
+
+test("rankModelsForTask prefiere la IA con más tokens y deja las agotadas al final", () => {
+  const usage = [
+    { key: "claude", remaining_ratio: 0.05, exhausted: false },
+    { key: "chatgpt", remaining_ratio: 0.9, exhausted: false },
+    { key: "google", remaining_ratio: 0, exhausted: true },
+  ];
+  const ranked = rankModelsForTask(AUTO_MODELS, usage, "codigo").map((m) => m.id);
+  assert.equal(ranked[0], "codex_cli:default");
+  assert.equal(ranked.at(-1), "gemini_cli:gemini-2.5-flash");
+  const fb = fallbackModels(AUTO_MODELS, usage, "codigo", ["codex_cli:default"]).map((m) => m.id);
+  assert.equal(fb.includes("gemini_cli:gemini-2.5-flash"), false);
+  assert.equal(fb.includes("codex_cli:default"), false);
+});
+
+test("pickAutoPipeline ahorra tokens: sin reviewer en preguntas rápidas y modelo profundo para planificar", () => {
+  const usage = [{ key: "claude", remaining_ratio: 1 }, { key: "chatgpt", remaining_ratio: 1 }, { key: "google", remaining_ratio: 1 }];
+  const quick = pickAutoPipeline(AUTO_MODELS, usage, "¿qué es un CT en Proxmox?");
+  assert.equal(quick.task, "rapida");
+  assert.equal(quick.reviewer, "");
+  const big = pickAutoPipeline(AUTO_MODELS, usage, "diseña la arquitectura completa del launcher");
+  assert.equal(big.planner, "claude_cli:opus");
+  assert.notEqual(big.reviewer, "");
+});
+
+test("formatTokens abrevia", () => {
+  assert.equal(formatTokens(950), "950");
+  assert.equal(formatTokens(299000), "299k");
+  assert.equal(formatTokens(1200000), "1.2M");
 });
