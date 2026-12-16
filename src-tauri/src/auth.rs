@@ -259,19 +259,22 @@ pub async fn ensure_npm_cli(app: &AppHandle, bin: &str, pkg: &str) -> Result<Str
         return Ok(existing);
     }
 
-    let (node_ver, node_ok) = detect_node_version().await;
-    if let Some(ref ver) = node_ver {
-        if !node_ok {
-            return Err(format!(
-                "Se detectó Node.js {ver}, pero {pkg} requiere Node.js 20 o superior. Actualiza Node.js en nodejs.org."
-            ));
-        }
+    // Node del sistema ausente, < 20 o roto (p. ej. dyld en macOS antiguo):
+    // usa el Node administrado en ~/.orchestadex/node (se descarga una vez).
+    let (_, node_ok) = detect_node_version().await;
+    if !node_ok {
+        emit_auth_status(app, bin, "Preparando Node.js integrado…");
+        emit_log(
+            app,
+            "info",
+            "auth",
+            "Node.js del sistema no disponible o incompatible; instalando Node.js administrado.".to_string(),
+        );
+        crate::node_runtime::ensure_managed_node().await?;
     }
 
     let npm_bin = which_cli("npm").ok_or_else(|| {
-        format!(
-            "No se encontró `npm` para instalar `{pkg}`. Instala Node.js 20+ (nodejs.org) o instala `{pkg}` manualmente."
-        )
+        format!("No se encontró `npm` para instalar `{pkg}`. Instala `{pkg}` manualmente.")
     })?;
 
     let dir = tools_dir().ok_or_else(|| "No se pudo resolver ~/.orchestadex/tools".to_string())?;

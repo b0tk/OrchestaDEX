@@ -5,6 +5,7 @@ mod discovery;
 mod gentle;
 mod logs;
 mod migration;
+mod node_runtime;
 mod project_config;
 mod skills_plugins;
 mod ssh;

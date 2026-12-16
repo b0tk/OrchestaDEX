@@ -1,6 +1,6 @@
 [package]
 name = "orchestadex"
-version = "0.2.0"
+version = "0.2.1"
 description = "OrchestaDex — Native Rust AI-Orchestrated IDE & SSH Workspace"
 authors = ["NovuVitae"]
 license-file = "../LICENSE"
@@ -27,6 +27,7 @@ open = "5"
 chrono = "0.4"
 uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"
+sha2 = "0.10"
 url = "2"
 rfd = "0.15"
 
