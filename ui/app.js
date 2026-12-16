@@ -269,15 +269,35 @@ async function refreshDiscoveryAndAuth() {
   renderLeftSidebar();
 }
 
+function applyChatModeUi() {
+  const isOrch = state.chatMode !== "chat";
+  document.getElementById("mode-chat")?.classList.toggle("active", !isOrch);
+  document.getElementById("mode-orch")?.classList.toggle("active", isOrch);
+  document.getElementById("select-orch-preset")?.classList.toggle("hidden", !isOrch);
+  document.getElementById("btn-orch-tune")?.classList.toggle("hidden", !isOrch);
+  document.getElementById("select-chat-model")?.classList.toggle("hidden", isOrch);
+  document.getElementById("ctx-fast-toggle")?.classList.toggle("hidden", isOrch);
+  if (!isOrch) document.getElementById("orch-bar")?.classList.add("hidden");
+  const fast = !isOrch && isFastDirect();
+  // En modo rápido no se envían Gentle ni el árbol del proyecto: ocultamos esos controles.
+  document.getElementById("ctx-gentle-pill")?.classList.toggle("hidden", fast);
+  document.getElementById("ctx-tree")?.closest("label")?.classList.toggle("hidden", fast);
+  const input = document.getElementById("chat-input");
+  if (input) input.placeholder = isOrch ? "¿En qué te ayudo hoy?" : fast ? "Pregunta directa ⚡" : "Pregunta directa a la IA";
+}
+
+function isFastDirect() {
+  const el = document.getElementById("ctx-fast");
+  return el ? el.checked : true;
+}
+
 function syncProjectOrchestratorToUi() {
   const orch = state.projectConfig?.orchestrator;
   if (!orch) return;
 
   const isOrch = orch.mode !== "chat";
   state.chatMode = isOrch ? "orchestrator" : "chat";
-  document.getElementById("mode-chat")?.classList.toggle("active", !isOrch);
-  document.getElementById("mode-orch")?.classList.toggle("active", isOrch);
-  document.getElementById("orch-bar")?.classList.toggle("hidden", !isOrch);
+  applyChatModeUi();
 
   const pEl = document.getElementById("select-planner");
   const eEl = document.getElementById("select-executor");
@@ -2311,8 +2331,18 @@ function renderChatMessages() {
   });
 }
 
-function buildSystemContext() {
+function buildSystemContext({ lite = false } = {}) {
   const parts = ["Eres OrchestaDex, un asistente experto de programación."];
+  if (lite) {
+    parts.push("Responde directo y conciso, en el idioma del usuario.");
+    if (state.workspaceRoot) parts.push(`Proyecto activo: ${state.workspaceRoot}`);
+    if (state.activeSsh) parts.push(`SSH conectado: ${state.activeSsh.alias} (${state.remoteDir})`);
+    if (document.getElementById("ctx-active-file")?.checked) {
+      const tab = state.tabs.find((t) => t.id === state.activeTabId);
+      if (tab) parts.push(`Archivo abierto (${tab.path}):\n\`\`\`\n${tab.content.slice(0, 4000)}\n\`\`\``);
+    }
+    return parts.join("\n\n");
+  }
   if (state.workspaceRoot && document.getElementById("ctx-tree")?.checked) {
     const names = state.dirEntries.slice(0, 40).map((e) => `${e.is_dir ? "[DIR]" : "[FILE]"} ${e.name}`);
     parts.push(`Proyecto activo: ${state.workspaceRoot}\nArchivos:\n${names.join("\n")}`);
@@ -2359,24 +2389,32 @@ async function sendChatOrOrchestrate(inputId = "chat-input") {
   if (hint) hint.textContent = "Generando…";
   if (agHint) agHint.textContent = "Ejecutando…";
 
-  const sysCtx = buildSystemContext();
+  const lite = state.chatMode === "chat" && isFastDirect();
+  const sysCtx = buildSystemContext({ lite });
 
   try {
     if (state.chatMode === "chat") {
       const selId = inputId === "ag-input" ? "ag-select-model" : "select-chat-model";
       const target = findModelTargetById(document.getElementById(selId)?.value);
       if (!target) throw new Error("Selecciona un modelo disponible.");
-      state.messages.push({ role: "assistant", content: "", label: target.model, time: nowTime(), runId, stage: "chat", edits: [] });
+      state.messages.push({ role: "assistant", content: "", label: lite ? `${target.model} · ⚡` : target.model, time: nowTime(), runId, stage: "chat", edits: [] });
       state.streamingMsgIndex = state.messages.length - 1;
       renderChatMessages();
 
       const history = state.messages
         .slice(0, -1)
         .filter((m) => m.role === "user" || m.role === "assistant")
-        .slice(-10)
+        .slice(lite ? -6 : -10)
         .map((m) => ({ role: m.role, content: m.content }));
 
-      await invoke("ai_chat_stream", { runId, target, messages: history, systemContext: sysCtx, projectRoot: state.workspaceRoot });
+      await invoke("ai_chat_stream", {
+        runId,
+        target,
+        messages: history,
+        systemContext: sysCtx,
+        projectRoot: state.workspaceRoot,
+        lite,
+      });
     } else {
       const plannerSel = document.getElementById("select-planner");
       const executorSel = document.getElementById("select-executor");
@@ -2635,11 +2673,17 @@ async function init() {
 
   const setChatMode = (mode) => {
     state.chatMode = mode;
-    const isOrch = mode === "orchestrator";
-    document.getElementById("mode-chat")?.classList.toggle("active", !isOrch);
-    document.getElementById("mode-orch")?.classList.toggle("active", isOrch);
+    applyChatModeUi();
     persistCurrentProjectOrchestrator();
   };
+  const fastEl = document.getElementById("ctx-fast");
+  if (fastEl) {
+    fastEl.checked = localStorage.getItem("orchestadex.fastDirect") !== "0";
+    fastEl.addEventListener("change", () => {
+      localStorage.setItem("orchestadex.fastDirect", fastEl.checked ? "1" : "0");
+      applyChatModeUi();
+    });
+  }
   setChatMode(state.chatMode);
 
   document.getElementById("mode-chat")?.addEventListener("click", () => setChatMode("chat"));

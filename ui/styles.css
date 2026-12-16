@@ -2787,3 +2787,90 @@ html:not([data-os="macos"]) .traffic-spacer {
 .acct-extra {
   align-items: flex-start;
 }
+
+/* ==================== v0.3.1 · Paleta NovuVitae en respuestas ====================
+   Primario (#00ffbb) queda para acciones y estados activos. El texto de la
+   respuesta usa Secundario (#1e5f74) y Acento (#133b5c) con tintes legibles
+   sobre Fondo (#08090a) / Superficie (#0f1115). */
+:root {
+  --nv-secondary-tint: #6fb6cc; /* Secundario aclarado para texto */
+  --nv-accent-tint: #8fb3d9; /* Acento aclarado para texto */
+  --nv-secondary-24: rgba(30, 95, 116, 0.24);
+  --nv-secondary-48: rgba(30, 95, 116, 0.48);
+  --nv-accent-40: rgba(19, 59, 92, 0.4);
+}
+
+.md-h2 {
+  padding-left: 10px;
+  border-left: 3px solid var(--nv-primary);
+  color: #ffffff;
+}
+
+.md-h3 {
+  color: var(--nv-secondary-tint);
+}
+
+.md-h {
+  color: var(--nv-accent-tint);
+}
+
+.ai-prose strong {
+  color: #ffffff;
+  font-weight: 650;
+}
+
+.ai-prose em {
+  color: var(--nv-accent-tint);
+}
+
+.md-inline-code {
+  background: var(--nv-secondary-24);
+  border: 1px solid var(--nv-secondary-48);
+  color: #cfe6ee;
+}
+
+.md-list li::marker {
+  color: var(--nv-secondary-tint);
+}
+
+.md-ol > li::marker {
+  color: var(--nv-primary);
+  font-weight: 700;
+}
+
+.md-quote {
+  border-left-color: var(--nv-secondary);
+}
+
+.md-code-wrap,
+.md-code {
+  background: var(--nv-surface);
+}
+
+.md-code-head {
+  background: var(--nv-accent-40);
+  color: var(--nv-accent-tint);
+}
+
+.md-table th {
+  background: var(--nv-accent-40);
+}
+
+.md-alert {
+  border-left-color: var(--nv-secondary);
+  background: var(--nv-secondary-24);
+}
+
+.md-alert--note { border-left-color: var(--nv-secondary-tint); background: var(--nv-secondary-24); }
+.md-alert--tip { border-left-color: var(--nv-primary); background: var(--nv-primary-08); }
+.md-alert--important { border-left-color: var(--nv-accent-tint); background: var(--nv-accent-40); }
+
+/* Modo IA directa */
+.ctx-toggle--fast input:checked + span {
+  color: var(--nv-primary);
+}
+
+.seg-btn#mode-chat.active {
+  background: var(--nv-secondary-48);
+  color: #ffffff;
+}

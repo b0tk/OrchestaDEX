@@ -259,10 +259,19 @@ async fn ai_chat_stream(
     messages: Vec<ChatMessage>,
     system_context: String,
     project_root: Option<String>,
+    lite: Option<bool>,
 ) -> Result<String, String> {
     state
         .ai
-        .chat_stream(app, run_id, target, messages, system_context, project_root)
+        .chat_stream(
+            app,
+            run_id,
+            target,
+            messages,
+            system_context,
+            project_root,
+            lite.unwrap_or(false),
+        )
         .await
 }
 

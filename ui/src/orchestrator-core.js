@@ -472,17 +472,18 @@ function renderTextSegment(raw) {
         items.push(`<li>${renderInlineMarkdown(escapeHtml(lines[i].trim().replace(/^[-*]\s+/, "")))}</li>`);
         i++;
       }
-      out.push(`<ul class="md-list">${items.join("")}</ul>`);
+      out.push(`<ul class="md-list md-ul">${items.join("")}</ul>`);
       continue;
     }
 
     if (/^\d+\.\s+/.test(trimmed)) {
+      const start = Number(trimmed.match(/^(\d+)\./)[1]) || 1;
       const items = [];
       while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
         items.push(`<li>${renderInlineMarkdown(escapeHtml(lines[i].trim().replace(/^\d+\.\s+/, "")))}</li>`);
         i++;
       }
-      out.push(`<ol class="md-list">${items.join("")}</ol>`);
+      out.push(`<ol class="md-list md-ol"${start > 1 ? ` start="${start}"` : ""}>${items.join("")}</ol>`);
       continue;
     }
 

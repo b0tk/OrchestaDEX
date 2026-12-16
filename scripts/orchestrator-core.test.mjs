@@ -136,9 +136,16 @@ test("renderSafeMarkdown protects inline code from bold parsing and renders list
   assert.equal(inline.includes("<strong>"), false);
 
   const rich = renderSafeMarkdown("- uno\n- dos\n\n1. primero\n2. segundo\n\n> nota");
-  assert.equal(rich.includes('<ul class="md-list">'), true);
-  assert.equal(rich.includes('<ol class="md-list">'), true);
+  assert.equal(rich.includes('<ul class="md-list md-ul">'), true);
+  assert.equal(rich.includes('<ol class="md-list md-ol">'), true);
   assert.equal(rich.includes('<blockquote class="md-quote">'), true);
+});
+
+test("renderSafeMarkdown keeps numbering when an ordered list is split by bullets", () => {
+  const html = renderSafeMarkdown("1. Causa\n- detalle\n\n2. Puerta\n- detalle\n\n3. Blur");
+  assert.equal(html.includes('<ol class="md-list md-ol" start="2">'), true);
+  assert.equal(html.includes('<ol class="md-list md-ol" start="3">'), true);
+  assert.equal(html.includes('<ol class="md-list md-ol">'), true);
 });
 
 test("stripFileEditMarkers removes FILE blocks while preserving prose", () => {

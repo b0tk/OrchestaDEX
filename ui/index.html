@@ -25,7 +25,7 @@
         <div class="header-right">
           <button id="btn-new-chat" class="btn-chip hidden" type="button" title="Nueva conversación">+ Nueva</button>
           <button id="btn-header-accounts" class="btn-chip" type="button" title="Cuentas e IAs">Cuentas</button>
-          <button id="btn-check-update" class="btn-chip" type="button" title="Buscar actualizaciones">v0.3.0</button>
+          <button id="btn-check-update" class="btn-chip" type="button" title="Buscar actualizaciones">v0.3.1</button>
           <button id="btn-command-center" class="icon-btn" type="button" title="Buscar archivos o comandos (⌘P)">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>
           </button>
@@ -110,14 +110,18 @@
                 <div class="composer-pills">
                   <div class="seg-group">
                     <button id="mode-orch" class="seg-btn active" type="button">Orquestador</button>
-                    <button id="mode-chat" class="seg-btn" type="button">Chat</button>
+                    <button id="mode-chat" class="seg-btn" type="button" title="Una sola IA, sin Planner/Exec/Review">IA directa</button>
                   </div>
                   <select id="select-orch-preset" class="model-select" title="Preset de Orquestador">
                     <option value="neon-claude">Neon + Claude</option>
                     <option value="full-neon">Full Neon</option>
                     <option value="hybrid-local">Híbrido Local</option>
                   </select>
-                  <select id="select-chat-model" class="model-select hidden" title="Modelo principal"></select>
+                  <select id="select-chat-model" class="model-select hidden" title="IA para responder directamente"></select>
+                  <label id="ctx-fast-toggle" class="ctx-toggle ctx-toggle--fast hidden" title="Rápido: sin Gentle, skills ni árbol del proyecto, historial corto">
+                    <input id="ctx-fast" type="checkbox" checked />
+                    <span>⚡ Rápido</span>
+                  </label>
                   <button id="btn-orch-tune" class="btn-xs" type="button" title="Ajustar modelos Plan / Exec / Review">⚙</button>
                   <button id="ctx-gentle-pill" class="chip chip--ssh chip-btn" type="button" title="Configurar Gentle Skills">Gentle · ON</button>
                   <span id="ctx-skills-count" class="chip chip--muted hidden">0 skills</span>

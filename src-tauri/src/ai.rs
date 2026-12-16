@@ -14,6 +14,12 @@ use crate::logs::emit_log;
 use crate::migration::active_migrated_context_prompt;
 use crate::project_config::project_skills_and_context_prompt;
 
+/// Modo IA directa rápida: solo el contexto que manda la UI, sin Gentle,
+/// skills ni contexto migrado, para que la primera respuesta llegue antes.
+fn compose_lite_system_prompt(system_context: &str) -> String {
+    system_context.trim().to_string()
+}
+
 fn compose_system_prompt(
     system_context: &str,
     stage: Option<&str>,
@@ -95,6 +101,7 @@ impl AiManager {
         messages: Vec<ChatMessage>,
         system_context: String,
         project_root: Option<String>,
+        lite: bool,
     ) -> Result<String, String> {
         let (tx, rx) = oneshot::channel::<()>();
         {
@@ -102,13 +109,22 @@ impl AiManager {
             guard.insert(run_id.clone(), tx);
         }
 
-        let full_system = compose_system_prompt(&system_context, Some("chat"), project_root.as_deref());
+        let full_system = if lite {
+            compose_lite_system_prompt(&system_context)
+        } else {
+            compose_system_prompt(&system_context, Some("chat"), project_root.as_deref())
+        };
 
         emit_log(
             &app,
             "info",
             "ai",
-            format!("Chat -> {} ({})", target.provider, target.model),
+            format!(
+                "IA directa{} -> {} ({})",
+                if lite { " ⚡" } else { "" },
+                target.provider,
+                target.model
+            ),
         );
 
         let res = tokio::select! {
@@ -833,6 +849,12 @@ pub fn extract_file_edits(text: &str) -> Vec<ProposedFileEdit> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_lite_prompt_skips_harness() {
+        assert_eq!(compose_lite_system_prompt("  hola  "), "hola");
+        assert_eq!(compose_lite_system_prompt(""), "");
+    }
 
     #[test]
     fn test_extract_file_edits() {
