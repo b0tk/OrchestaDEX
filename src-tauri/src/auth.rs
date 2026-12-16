@@ -6,8 +6,9 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -15,6 +16,56 @@ use tokio::time::timeout;
 
 use crate::discovery::{build_async_cli_command, enriched_path, needs_cmd_wrapper, tools_dir, which_cli};
 use crate::logs::emit_log;
+
+type SharedWriter = Arc<Mutex<Box<dyn Write + Send>>>;
+
+struct ActiveLogin {
+    killer: Box<dyn portable_pty::ChildKiller + Send + Sync>,
+    writer: SharedWriter,
+}
+
+fn active_logins() -> &'static Mutex<HashMap<String, ActiveLogin>> {
+    static LOGINS: OnceLock<Mutex<HashMap<String, ActiveLogin>>> = OnceLock::new();
+    LOGINS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Cancela un login en curso (si existe). Permite reintentar sin reiniciar la app.
+pub fn cancel_provider_login(provider: &str) -> bool {
+    let entry = active_logins().lock().ok().and_then(|mut m| m.remove(provider));
+    match entry {
+        Some(mut login) => {
+            let _ = login.killer.kill();
+            true
+        }
+        None => false,
+    }
+}
+
+/// Envía texto al proceso de login (p. ej. el código que Claude pide pegar).
+pub fn send_provider_login_input(provider: &str, text: &str) -> Result<(), String> {
+    let writer = active_logins()
+        .lock()
+        .ok()
+        .and_then(|m| m.get(provider).map(|l| Arc::clone(&l.writer)))
+        .ok_or_else(|| "No hay un inicio de sesión en curso.".to_string())?;
+    let mut w = writer.lock().map_err(|_| "Login bloqueado".to_string())?;
+    w.write_all(format!("{}\r", text.trim()).as_bytes())
+        .and_then(|_| w.flush())
+        .map_err(|e| format!("No se pudo enviar el código: {e}"))
+}
+
+/// Respuesta automática a prompts interactivos de los CLI de login.
+/// Gemini pregunta `Do you want to continue? [Y/n]:` sin salto de línea.
+pub fn auto_answer_for(text: &str) -> Option<&'static str> {
+    let lower = strip_ansi(text).to_lowercase();
+    if lower.contains("[y/n]") || lower.contains("(y/n)") {
+        Some("y\r")
+    } else if lower.contains("press enter") {
+        Some("\r")
+    } else {
+        None
+    }
+}
 
 const KEYCHAIN_SERVICE: &str = "cl.novuvitae.orchestadex";
 const LEGACY_KEYCHAIN_SERVICE: &str = "cl.novuvitae.nvcodex";
@@ -1026,11 +1077,25 @@ async fn run_pty_streaming_login(
         .master
         .try_clone_reader()
         .map_err(|e| format!("Error leyendo PTY ({provider}): {e}"))?;
-    let mut writer = pair
-        .master
-        .take_writer()
-        .map_err(|e| format!("Error escribiendo PTY ({provider}): {e}"))?;
-    drop(pair.master);
+    let writer: SharedWriter = Arc::new(Mutex::new(
+        pair.master
+            .take_writer()
+            .map_err(|e| format!("Error escribiendo PTY ({provider}): {e}"))?,
+    ));
+    // El master vive mientras dura el login.
+    let master = pair.master;
+
+    // Un solo login por proveedor: reintentar cancela el anterior.
+    cancel_provider_login(provider);
+    if let Ok(mut map) = active_logins().lock() {
+        map.insert(
+            provider.to_string(),
+            ActiveLogin {
+                killer: child.clone_killer(),
+                writer: Arc::clone(&writer),
+            },
+        );
+    }
 
     let app_clone = app.clone();
     let prov = provider.to_string();
@@ -1038,29 +1103,47 @@ async fn run_pty_streaming_login(
     let sent_code = Arc::new(AtomicBool::new(false));
     let opened_r = Arc::clone(&opened_url);
     let sent_r = Arc::clone(&sent_code);
+    let writer_r = Arc::clone(&writer);
 
+    let collected_shared = Arc::new(Mutex::new(String::new()));
+    let collected_r = Arc::clone(&collected_shared);
     let reader_handle = tokio::task::spawn_blocking(move || {
-        let mut collected = String::new();
         let mut line_buf = String::new();
+        let mut answered: Vec<&'static str> = Vec::new();
         let mut buf = [0u8; 2048];
+        let reply = |answer: &'static str, answered: &mut Vec<&'static str>| {
+            if answered.len() < 4 {
+                answered.push(answer);
+                if let Ok(mut w) = writer_r.lock() {
+                    let _ = w.write_all(answer.as_bytes());
+                    let _ = w.flush();
+                }
+            }
+        };
         loop {
             match reader.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
                     let text = String::from_utf8_lossy(&buf[..n]);
-                    collected.push_str(&text);
+                    if let Ok(mut c) = collected_r.lock() {
+                        c.push_str(&text);
+                    }
                     line_buf.push_str(&text);
                     while let Some(pos) = line_buf.find(['\n', '\r']) {
                         let line = line_buf[..pos].to_string();
                         line_buf = line_buf[pos + 1..].to_string();
                         if !line.trim().is_empty() {
                             process_login_line(&app_clone, &prov, &line, &opened_r, &sent_r);
-                            let lower = strip_ansi(&line).to_lowercase();
-                            if lower.contains("press enter") {
-                                let _ = writer.write_all(b"\n");
-                                let _ = writer.flush();
+                            if let Some(ans) = auto_answer_for(&line) {
+                                reply(ans, &mut answered);
                             }
                         }
+                    }
+                    // Prompts sin salto de línea (p. ej. "[Y/n]: ").
+                    if let Some(ans) = auto_answer_for(&line_buf) {
+                        process_login_line(&app_clone, &prov, &line_buf, &opened_r, &sent_r);
+                        line_buf.clear();
+                        reply(ans, &mut answered);
                     }
                 }
                 Err(_) => break,
@@ -1069,21 +1152,30 @@ async fn run_pty_streaming_login(
         if !line_buf.trim().is_empty() {
             process_login_line(&app_clone, &prov, &line_buf, &opened_r, &sent_r);
         }
-        collected
     });
 
     let wait_handle = tokio::task::spawn_blocking(move || child.wait());
-    let wait_res = match timeout(Duration::from_secs(timeout_secs), wait_handle).await {
+    let wait_res = timeout(Duration::from_secs(timeout_secs), wait_handle).await;
+    if let Ok(mut map) = active_logins().lock() {
+        map.remove(provider);
+    }
+    let wait_res = match wait_res {
         Ok(res) => res
             .map_err(|e| format!("Error esperando proceso de login: {e}"))?
             .map_err(|e| format!("Error en proceso de login: {e}"))?,
         Err(_) => {
             let _ = killer.kill();
-            return Err(format!("Tiempo de espera agotado al iniciar sesión en {provider}."));
+            drop(master);
+            return Err(format!(
+                "Tiempo de espera agotado al iniciar sesión en {provider}. Puedes volver a intentarlo."
+            ));
         }
     };
+    drop(master);
 
-    let output = reader_handle.await.unwrap_or_default();
+    // El lector puede quedar bloqueado en algunos sistemas tras salir el hijo.
+    let _ = timeout(Duration::from_secs(3), reader_handle).await;
+    let output = collected_shared.lock().map(|c| c.clone()).unwrap_or_default();
     Ok((wait_res.success(), strip_ansi(&output)))
 }
 
@@ -1119,7 +1211,7 @@ pub async fn provider_browser_login(
                 &bin,
                 claude_login_args(),
                 &["CLAUDECODE"],
-                180,
+                330,
             )
             .await?;
 
@@ -1151,7 +1243,7 @@ pub async fn provider_browser_login(
                 &bin,
                 codex_login_args(false),
                 &[],
-                180,
+                330,
             )
             .await?;
 
@@ -1169,7 +1261,7 @@ pub async fn provider_browser_login(
                     &bin,
                     codex_login_args(true),
                     &[],
-                    180,
+                    330,
                 )
                 .await?;
                 ok = retry.0;
@@ -1204,8 +1296,8 @@ pub async fn provider_browser_login(
                 "gemini",
                 &bin,
                 gemini_login_args(),
-                &[],
-                180,
+                &["CI", "DEBIAN_FRONTEND"],
+                330,
             )
             .await?;
 
@@ -1272,7 +1364,7 @@ pub async fn provider_browser_login(
                     "read:user,repo",
                 ],
                 &[],
-                180,
+                330,
             )
             .await?;
 
@@ -1434,6 +1526,22 @@ mod tests {
             extract_https_url(osc8),
             Some("https://github.com/login/device".to_string())
         );
+    }
+
+    #[test]
+    fn test_auto_answer_for_prompts() {
+        assert_eq!(
+            auto_answer_for("\r\nOpening authentication page in your browser. Do you want to continue? [Y/n]: "),
+            Some("y\r")
+        );
+        assert_eq!(auto_answer_for("\x1b[1mPress Enter to continue\x1b[0m"), Some("\r"));
+        assert_eq!(auto_answer_for("Paste code here if prompted > "), None);
+    }
+
+    #[test]
+    fn test_cancel_without_active_login() {
+        assert!(!cancel_provider_login("nobody"));
+        assert!(send_provider_login_input("nobody", "abc").is_err());
     }
 
     #[test]

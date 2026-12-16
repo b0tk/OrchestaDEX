@@ -1,5 +1,11 @@
+use futures_util::StreamExt;
 use serde::Serialize;
+#[cfg(target_os = "macos")]
+use std::path::PathBuf;
+use std::path::Path;
 use std::time::Duration;
+use tauri::{AppHandle, Emitter};
+use tokio::io::AsyncWriteExt;
 
 const REPO_OWNER: &str = "b0tk";
 const REPO_NAME: &str = "OrchestaDEX";
@@ -63,61 +69,56 @@ pub fn pick_platform_asset_url(assets: &[serde_json::Value], os: &str) -> Option
     None
 }
 
+fn http_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(timeout_secs))
+        .user_agent(format!("OrchestaDex/{}", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|e| format!("Error iniciando cliente HTTP: {e}"))
+}
+
+/// Elige el release publicado más nuevo (ignora borradores y pre-releases).
+pub fn pick_newest_release(releases: &[serde_json::Value]) -> Option<&serde_json::Value> {
+    releases
+        .iter()
+        .filter(|r| !r.get("draft").and_then(|v| v.as_bool()).unwrap_or(false))
+        .filter(|r| !r.get("prerelease").and_then(|v| v.as_bool()).unwrap_or(false))
+        .filter_map(|r| {
+            let tag = r.get("tag_name")?.as_str()?;
+            Some((parse_semver(tag)?, r))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, r)| r)
+}
+
 pub async fn check_github_update() -> Result<UpdateCheckResult, String> {
     let current = env!("CARGO_PKG_VERSION").to_string();
     let releases_page = format!("https://github.com/{REPO_OWNER}/{REPO_NAME}/releases");
-    let latest_api = format!("https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}/releases/latest");
-    let ua = format!("OrchestaDex/{current}");
-
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(8))
-        .build()
-        .map_err(|e| format!("Error iniciando cliente HTTP: {e}"))?;
+    let api = format!("https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}/releases?per_page=20");
+    let client = http_client(10)?;
 
     let resp = client
-        .get(&latest_api)
-        .header("User-Agent", &ua)
+        .get(&api)
         .header("Accept", "application/vnd.github+json")
+        .header("Cache-Control", "no-cache")
         .send()
         .await
-        .map_err(|e| format!("No se pudo consultar GitHub Releases: {e}"))?;
+        .map_err(|e| format!("No se pudo conectar con GitHub: {e}"))?;
 
-    if resp.status().as_u16() == 404 {
-        let tags_api = format!("https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}/tags");
-        let tags_resp = client
-            .get(&tags_api)
-            .header("User-Agent", &ua)
-            .send()
-            .await
-            .ok();
-        if let Some(tr) = tags_resp {
-            if tr.status().is_success() {
-                if let Ok(tags) = tr.json::<Vec<serde_json::Value>>().await {
-                    if let Some(tag_name) = tags
-                        .first()
-                        .and_then(|t| t.get("name"))
-                        .and_then(|v| v.as_str())
-                    {
-                        let latest_clean = tag_name.trim_start_matches(['v', 'V']).to_string();
-                        let update_available = is_newer_version(&current, &latest_clean);
-                        return Ok(UpdateCheckResult {
-                            current_version: current.clone(),
-                            latest_version: latest_clean.clone(),
-                            update_available,
-                            release_url: releases_page,
-                            download_url: None,
-                            release_notes: String::new(),
-                            published_at: String::new(),
-                            status_message: if update_available {
-                                format!("Nueva versión v{latest_clean} disponible en GitHub.")
-                            } else {
-                                format!("Estás usando la última versión (v{current}).")
-                            },
-                        });
-                    }
-                }
-            }
-        }
+    let status = resp.status();
+    if status.as_u16() == 403 || status.as_u16() == 429 {
+        return Err("GitHub limitó las consultas (rate limit). Intenta en unos minutos.".to_string());
+    }
+    if !status.is_success() {
+        return Err(format!("GitHub respondió con estado {status}"));
+    }
+
+    let releases: Vec<serde_json::Value> = resp
+        .json()
+        .await
+        .map_err(|e| format!("Respuesta inválida de GitHub: {e}"))?;
+
+    let Some(json) = pick_newest_release(&releases) else {
         return Ok(UpdateCheckResult {
             current_version: current.clone(),
             latest_version: current.clone(),
@@ -126,23 +127,11 @@ pub async fn check_github_update() -> Result<UpdateCheckResult, String> {
             download_url: None,
             release_notes: String::new(),
             published_at: String::new(),
-            status_message: format!("Versión local v{current} al día (sin releases publicados aún)."),
+            status_message: format!("v{current} · no hay releases publicados."),
         });
-    }
+    };
 
-    if !resp.status().is_success() {
-        return Err(format!("GitHub API respondió con estado {}", resp.status()));
-    }
-
-    let json: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("Respuesta inválida de GitHub: {e}"))?;
-
-    let tag_name = json
-        .get("tag_name")
-        .and_then(|v| v.as_str())
-        .unwrap_or(&current);
+    let tag_name = json.get("tag_name").and_then(|v| v.as_str()).unwrap_or(&current);
     let latest_clean = tag_name.trim_start_matches(['v', 'V']).to_string();
     let update_available = is_newer_version(&current, &latest_clean);
     let release_url = json
@@ -178,17 +167,243 @@ pub async fn check_github_update() -> Result<UpdateCheckResult, String> {
         release_notes,
         published_at,
         status_message: if update_available {
-            format!("Nueva versión v{latest_clean} disponible para descargar.")
+            format!("Nueva versión v{latest_clean} disponible.")
         } else {
-            format!("OrchestaDex v{current} está actualizado.")
+            format!("Estás al día (v{current}).")
         },
     })
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct UpdateProgress {
+    stage: String,
+    percent: u8,
+}
+
+fn emit_progress(app: &AppHandle, stage: &str, percent: u8) {
+    let _ = app.emit(
+        "update://progress",
+        UpdateProgress {
+            stage: stage.to_string(),
+            percent,
+        },
+    );
+}
+
+fn is_release_asset_url(url: &str) -> bool {
+    url.starts_with(&format!(
+        "https://github.com/{REPO_OWNER}/{REPO_NAME}/releases/download/"
+    ))
+}
+
+async fn download_to(app: &AppHandle, url: &str, dest: &Path) -> Result<(), String> {
+    let client = http_client(900)?;
+    let resp = client
+        .get(url)
+        .send()
+        .await
+        .and_then(|r| r.error_for_status())
+        .map_err(|e| format!("No se pudo descargar la actualización: {e}"))?;
+    let total = resp.content_length().unwrap_or(0);
+    let mut file = tokio::fs::File::create(dest)
+        .await
+        .map_err(|e| format!("No se pudo crear {}: {e}", dest.display()))?;
+    let mut stream = resp.bytes_stream();
+    let mut done: u64 = 0;
+    let mut last_pct = 0u8;
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|e| format!("Descarga interrumpida: {e}"))?;
+        file.write_all(&chunk)
+            .await
+            .map_err(|e| format!("Error escribiendo la descarga: {e}"))?;
+        done += chunk.len() as u64;
+        if total > 0 {
+            let pct = ((done * 100) / total).min(100) as u8;
+            if pct != last_pct {
+                last_pct = pct;
+                emit_progress(app, "Descargando", pct);
+            }
+        }
+    }
+    file.flush().await.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Descarga el instalador del release y lo aplica sin reinstalar a mano.
+/// macOS: reemplaza el .app actual desde el DMG y reinicia.
+/// Windows: ejecuta el instalador NSIS y cierra la app.
+/// Linux: reemplaza el AppImage actual y reinicia (para .deb abre la descarga).
+pub async fn install_update(app: AppHandle, url: String) -> Result<String, String> {
+    if !is_release_asset_url(&url) {
+        return Err("URL de actualización no permitida.".to_string());
+    }
+    let file_name = url.rsplit('/').next().unwrap_or("orchestadex-update").to_string();
+    let work = std::env::temp_dir().join(format!("orchestadex-update-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&work).map_err(|e| format!("No se pudo crear carpeta temporal: {e}"))?;
+    let pkg = work.join(&file_name);
+
+    emit_progress(&app, "Descargando", 0);
+    download_to(&app, &url, &pkg).await?;
+    emit_progress(&app, "Instalando", 100);
+
+    #[cfg(target_os = "macos")]
+    {
+        return install_macos(&app, &pkg, &work).await;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = &work;
+        std::process::Command::new(&pkg)
+            .spawn()
+            .map_err(|e| format!("No se pudo abrir el instalador: {e}"))?;
+        let handle = app.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(800)).await;
+            handle.exit(0);
+        });
+        return Ok("Instalador abierto. OrchestaDex se cerrará para actualizarse.".to_string());
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        return install_linux(&app, &pkg, &url);
+    }
+    #[allow(unreachable_code)]
+    Err("Plataforma no soportada para actualización automática.".to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn current_app_bundle() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    exe.ancestors()
+        .find(|p| p.extension().and_then(|e| e.to_str()) == Some("app"))
+        .map(|p| p.to_path_buf())
+}
+
+#[cfg(target_os = "macos")]
+async fn install_macos(app: &AppHandle, dmg: &Path, work: &Path) -> Result<String, String> {
+    use tokio::process::Command;
+
+    let target = current_app_bundle()
+        .ok_or("No se encontró el .app en ejecución.")?;
+    let target_str = target.to_string_lossy().to_string();
+    if target_str.contains("AppTranslocation") || target_str.starts_with("/Volumes/") {
+        let _ = open::that(dmg);
+        return Err(
+            "Mueve OrchestaDex a Aplicaciones para actualizar automáticamente. Abrí el DMG nuevo."
+                .to_string(),
+        );
+    }
+
+    let mount = work.join("mnt");
+    std::fs::create_dir_all(&mount).map_err(|e| e.to_string())?;
+    let out = Command::new("hdiutil")
+        .args(["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint"])
+        .arg(&mount)
+        .arg(dmg)
+        .output()
+        .await
+        .map_err(|e| format!("No se pudo montar el DMG: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "hdiutil attach falló: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+
+    let result = async {
+        let new_app = std::fs::read_dir(&mount)
+            .map_err(|e| e.to_string())?
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| p.extension().and_then(|e| e.to_str()) == Some("app"))
+            .ok_or("El DMG no contiene un .app")?;
+        let parent = target.parent().ok_or("Ruta de app inválida")?;
+        let staged = parent.join(".OrchestaDex-update.app");
+        let backup = parent.join(".OrchestaDex-old.app");
+        let _ = std::fs::remove_dir_all(&staged);
+        let _ = std::fs::remove_dir_all(&backup);
+
+        let copy = Command::new("ditto")
+            .arg(&new_app)
+            .arg(&staged)
+            .output()
+            .await
+            .map_err(|e| format!("No se pudo copiar la app: {e}"))?;
+        if !copy.status.success() {
+            return Err(format!(
+                "No se pudo copiar la nueva versión ({}). ¿Tienes permisos de escritura en {}?",
+                String::from_utf8_lossy(&copy.stderr).trim(),
+                parent.display()
+            ));
+        }
+        let _ = Command::new("xattr")
+            .args(["-dr", "com.apple.quarantine"])
+            .arg(&staged)
+            .output()
+            .await;
+
+        std::fs::rename(&target, &backup).map_err(|e| format!("No se pudo reemplazar la app: {e}"))?;
+        if let Err(e) = std::fs::rename(&staged, &target) {
+            let _ = std::fs::rename(&backup, &target);
+            return Err(format!("No se pudo instalar la nueva versión: {e}"));
+        }
+        let _ = std::fs::remove_dir_all(&backup);
+        Ok::<(), String>(())
+    }
+    .await;
+
+    let _ = Command::new("hdiutil")
+        .args(["detach", "-quiet", "-force"])
+        .arg(&mount)
+        .output()
+        .await;
+    result?;
+
+    relaunch(app, &format!("sleep 1; open -n \"{}\"", target_str.replace('"', "\\\"")));
+    Ok("Actualización instalada. Reiniciando OrchestaDex…".to_string())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn install_linux(app: &AppHandle, pkg: &Path, url: &str) -> Result<String, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let appimage = std::env::var("APPIMAGE").ok().filter(|p| !p.is_empty());
+    let is_appimage = pkg
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("appimage"));
+    match appimage {
+        Some(current) if is_appimage => {
+            let staged = format!("{current}.new");
+            std::fs::copy(pkg, &staged).map_err(|e| format!("No se pudo copiar el AppImage: {e}"))?;
+            std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))
+                .map_err(|e| e.to_string())?;
+            std::fs::rename(&staged, &current)
+                .map_err(|e| format!("No se pudo reemplazar el AppImage: {e}"))?;
+            relaunch(app, &format!("sleep 1; \"{}\" >/dev/null 2>&1 &", current.replace('"', "\\\"")));
+            Ok("Actualización instalada. Reiniciando OrchestaDex…".to_string())
+        }
+        _ => {
+            open_external_url(url)?;
+            Ok("Descarga abierta en el navegador; instala el paquete para actualizar.".to_string())
+        }
+    }
+}
+
+#[cfg(unix)]
+fn relaunch(app: &AppHandle, shell_cmd: &str) {
+    let _ = std::process::Command::new("/bin/sh").arg("-c").arg(shell_cmd).spawn();
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        handle.exit(0);
+    });
 }
 
 pub fn open_external_url(url: &str) -> Result<(), String> {
     let clean = url.trim();
     let allowed = clean.starts_with("https://github.com/b0tk/OrchestaDEX")
         || clean.starts_with("https://objects.githubusercontent.com/")
+        || clean.starts_with("https://release-assets.githubusercontent.com/")
         || clean.starts_with("https://nodejs.org/");
     if !allowed {
         return Err("URL externa no permitida.".to_string());
@@ -208,6 +423,27 @@ mod tests {
         assert!(is_newer_version("0.2.0", "0.2.1"));
         assert!(!is_newer_version("0.2.0", "v0.2.0"));
         assert!(!is_newer_version("0.2.0", "0.1.9"));
+    }
+
+    #[test]
+    fn test_pick_newest_release_skips_drafts_and_prereleases() {
+        let releases = vec![
+            serde_json::json!({ "tag_name": "v0.2.0", "draft": false, "prerelease": false }),
+            serde_json::json!({ "tag_name": "v0.4.0", "draft": true, "prerelease": false }),
+            serde_json::json!({ "tag_name": "v0.3.1-beta", "draft": false, "prerelease": true }),
+            serde_json::json!({ "tag_name": "v0.3.0", "draft": false, "prerelease": false }),
+            serde_json::json!({ "tag_name": "v0.2.1", "draft": false, "prerelease": false }),
+        ];
+        let best = pick_newest_release(&releases).unwrap();
+        assert_eq!(best["tag_name"], "v0.3.0");
+        assert!(pick_newest_release(&[]).is_none());
+    }
+
+    #[test]
+    fn test_release_asset_url_allowlist() {
+        assert!(is_release_asset_url("https://github.com/b0tk/OrchestaDEX/releases/download/v0.3.0/x.dmg"));
+        assert!(!is_release_asset_url("https://evil.example/x.dmg"));
+        assert!(!is_release_asset_url("https://github.com/other/repo/releases/download/v1/x.dmg"));
     }
 
     #[test]

@@ -2349,3 +2349,441 @@ html:not([data-os="macos"]) .traffic-spacer {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
+
+/* ==========================================================================
+   v0.3.0 · Minimal (estilo Claude desktop). Mismos colores, menos ruido.
+   ========================================================================== */
+:root {
+  --nv-border: rgba(255, 255, 255, 0.07);
+  --nv-muted: rgba(255, 255, 255, 0.5);
+  --r-md: 10px;
+  --r-lg: 16px;
+}
+
+.app {
+  background: rgba(8, 9, 10, 0.9);
+}
+
+.header {
+  height: 40px;
+  min-height: 40px;
+  border-bottom: 0;
+}
+
+.brand-logo {
+  width: 20px;
+  height: 20px;
+  filter: none;
+}
+
+.brand-name {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.header-right {
+  gap: 2px;
+}
+
+.header-sep {
+  display: none;
+}
+
+.btn-chip {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--nv-muted);
+  font: 500 12px/1 var(--font);
+}
+
+.btn-chip:hover {
+  background: var(--nv-hover);
+  color: var(--nv-text);
+}
+
+#btn-check-update.chip--update {
+  color: var(--nv-bg);
+  background: var(--nv-primary);
+}
+
+.icon-btn {
+  border: 0;
+}
+
+.icon-btn:hover {
+  background: var(--nv-hover);
+}
+
+/* Sidebar */
+.panel-left {
+  background: rgba(255, 255, 255, 0.015);
+  border-right: 0;
+}
+
+.side-top-action {
+  padding: 8px 8px 4px;
+  border: 0;
+}
+
+.side-new {
+  width: 100%;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--nv-text);
+  font: 500 13px/1 var(--font);
+  cursor: pointer;
+  text-align: left;
+}
+
+.side-new:hover {
+  background: var(--nv-hover);
+}
+
+.side-new-ico {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--nv-primary);
+  color: var(--nv-bg);
+  font-weight: 700;
+}
+
+.side-dock {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 2px;
+  padding: 6px;
+  border-top: 0;
+  background: transparent;
+}
+
+.dock-btn {
+  height: 28px;
+  padding: 0;
+  font-size: 10.5px;
+  border: 0;
+  border-radius: 8px;
+}
+
+.dock-btn.active {
+  background: var(--nv-hover);
+  color: var(--nv-text);
+  border: 0;
+}
+
+.side-card {
+  background: transparent;
+  border: 0;
+  padding: 6px 4px;
+}
+
+.side-label {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--nv-muted);
+}
+
+.muted-xs {
+  font-size: 11.5px;
+}
+
+/* Center: hero + composer */
+.ag-hero {
+  max-width: 640px;
+  margin: 18vh auto 12px;
+}
+
+.hero-logo {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  mix-blend-mode: lighten;
+}
+
+.hero-title {
+  margin: 14px 0 22px;
+  font: 400 28px/1.25 ui-serif, Georgia, "Times New Roman", serif;
+  color: var(--nv-text);
+  letter-spacing: -0.01em;
+}
+
+.ag-starter-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.ag-starter {
+  width: auto;
+  padding: 6px 12px;
+  border: 1px solid var(--nv-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--nv-muted);
+  font: 12px/1.2 var(--font);
+  text-align: center;
+}
+
+.ag-starter:hover {
+  color: var(--nv-text);
+  border-color: rgba(0, 255, 187, 0.3);
+  background: transparent;
+}
+
+.composer-wrap {
+  padding: 4px 20px 16px;
+}
+
+.composer-pill {
+  max-width: 720px;
+  border-radius: 18px;
+  padding: 12px 14px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.035);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+}
+
+.composer-pill:focus-within {
+  border-color: rgba(0, 255, 187, 0.28);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3);
+}
+
+.composer-textarea {
+  font-size: 14px;
+}
+
+.composer-pills {
+  gap: 4px;
+}
+
+.composer-pills .model-select,
+.composer-pills .btn-xs,
+.composer-pills .chip,
+.composer-pills .ctx-toggle {
+  height: 26px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--nv-muted);
+  font-size: 11.5px;
+}
+
+.composer-pills .model-select:hover,
+.composer-pills .btn-xs:hover,
+.composer-pills .chip:hover,
+.composer-pills .ctx-toggle:hover {
+  background: var(--nv-hover);
+  color: var(--nv-text);
+}
+
+.seg-group {
+  background: rgba(255, 255, 255, 0.04);
+  border: 0;
+  border-radius: 8px;
+  padding: 2px;
+}
+
+.seg-btn {
+  border: 0;
+  border-radius: 6px;
+  font-size: 11.5px;
+}
+
+.seg-btn.active {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--nv-text);
+}
+
+.send-circle-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+
+/* Buttons */
+.btn-primary-sm {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.btn-xs {
+  border-radius: 8px;
+}
+
+.btn-ghost {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--nv-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--nv-text);
+  font: 500 12px/1 var(--font);
+  cursor: pointer;
+}
+
+.btn-ghost:hover {
+  background: var(--nv-hover);
+}
+
+.btn-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--nv-primary);
+  font: 12px/1.4 var(--font);
+  cursor: pointer;
+}
+
+.btn-link:hover {
+  text-decoration: underline;
+}
+
+.input {
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--nv-border);
+}
+
+.input--sm {
+  height: 28px;
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+
+/* Cuentas */
+.acct {
+  padding: 10px 6px;
+  border-bottom: 1px solid var(--nv-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.acct:last-of-type {
+  border-bottom: 0;
+}
+
+.acct-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.acct-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.acct-text strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.acct-text .muted-xs {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.acct-extra {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 16px;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+}
+
+.dot--busy {
+  background: var(--nv-warn);
+  animation: dotPulse 1.2s ease-in-out infinite;
+}
+
+@keyframes dotPulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.auth-error-box {
+  border-radius: 8px;
+}
+
+/* Modal */
+.modal {
+  border-radius: var(--r-lg);
+  border: 1px solid var(--nv-border);
+}
+
+.modal-head,
+.modal-foot {
+  border: 0;
+}
+
+.upd-versions {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.accent {
+  color: var(--nv-primary);
+}
+
+.upd-notes {
+  max-height: 160px;
+  overflow: auto;
+  margin: 0 0 12px;
+  padding: 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  font: 11.5px/1.5 var(--mono);
+  white-space: pre-wrap;
+  color: var(--nv-muted);
+}
+
+.upd-track {
+  height: 3px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+.upd-bar {
+  width: 0;
+  height: 100%;
+  background: var(--nv-primary);
+  transition: width 160ms ease;
+}
+
+.editor-empty p {
+  color: var(--nv-muted);
+  font-size: 12px;
+}
+
+.acct-extra {
+  align-items: flex-start;
+}

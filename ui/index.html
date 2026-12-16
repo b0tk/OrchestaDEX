@@ -9,7 +9,7 @@
   </head>
   <body>
     <div id="app" class="app">
-      <!-- Top Antigravity Minimal Header (40px) -->
+      <!-- Header minimal -->
       <header class="header header--ag" data-tauri-drag-region>
         <div class="header-left" data-tauri-drag-region>
           <div class="traffic-spacer" data-tauri-drag-region></div>
@@ -23,9 +23,9 @@
         </div>
 
         <div class="header-right">
-          <button id="btn-new-chat" class="btn-chip" type="button" title="Nueva conversación">+ Nueva</button>
-          <button id="btn-header-accounts" class="btn-chip" type="button" title="Cuentas e IAs">Iniciar sesión</button>
-          <button id="btn-check-update" class="btn-chip" type="button" title="Comparar versión local con GitHub Releases">v0.2.0</button>
+          <button id="btn-new-chat" class="btn-chip hidden" type="button" title="Nueva conversación">+ Nueva</button>
+          <button id="btn-header-accounts" class="btn-chip" type="button" title="Cuentas e IAs">Cuentas</button>
+          <button id="btn-check-update" class="btn-chip" type="button" title="Buscar actualizaciones">v0.3.0</button>
           <button id="btn-command-center" class="icon-btn" type="button" title="Buscar archivos o comandos (⌘P)">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>
           </button>
@@ -54,7 +54,7 @@
         <!-- Left Collapsible Sidebar -->
         <aside id="panel-left" class="panel panel-left">
           <div class="side-top-action">
-            <button id="btn-side-new" class="btn-primary-sm btn-full" type="button">+ Nueva conversación</button>
+            <button id="btn-side-new" class="side-new" type="button"><span class="side-new-ico">+</span> Nueva conversación</button>
           </div>
           <div id="left-body" class="panel-scroll"></div>
           <nav class="side-dock" aria-label="Herramientas">
@@ -103,7 +103,7 @@
                 id="chat-input"
                 class="ag-input composer-textarea"
                 rows="1"
-                placeholder="Escribe lo que quieres construir, preguntar u orquestar… (Enter envía · Shift+Enter salto)"
+                placeholder="¿En qué te ayudo hoy?"
               ></textarea>
 
               <div class="composer-bar">
@@ -120,7 +120,7 @@
                   <select id="select-chat-model" class="model-select hidden" title="Modelo principal"></select>
                   <button id="btn-orch-tune" class="btn-xs" type="button" title="Ajustar modelos Plan / Exec / Review">⚙</button>
                   <button id="ctx-gentle-pill" class="chip chip--ssh chip-btn" type="button" title="Configurar Gentle Skills">Gentle · ON</button>
-                  <span id="ctx-skills-count" class="chip chip--muted">0 skills</span>
+                  <span id="ctx-skills-count" class="chip chip--muted hidden">0 skills</span>
                   <label class="ctx-toggle" title="Incluir archivo abierto">
                     <input id="ctx-active-file" type="checkbox" checked />
                     <span>Archivo</span>
@@ -169,8 +169,7 @@
                 <div class="logo-orb logo-orb--sm">
                   <img class="empty-logo logo-live" src="./assets/logo-live.gif" alt="OrchestaDex" />
                 </div>
-                <h3>Vista de archivos y extensiones</h3>
-                <p>Se abre automáticamente cuando una respuesta genera código o cuando eliges un archivo del proyecto.</p>
+                <p>Elige un archivo o espera código de una respuesta.</p>
               </div>
               <div id="cm-host" class="cm-host hidden"></div>
             </div>
