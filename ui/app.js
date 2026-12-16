@@ -30,6 +30,8 @@ const state = {
   chatMode: "orchestrator", // chat | orchestrator
   orchPresetApplied: false,
   orchManualOverride: false,
+  usage: [], // tokens restantes por IA (usage://update)
+  usageEditKey: null,
   layout: { leftOpen: true, rightOpen: false, rightTab: "editor", leftWidth: 256, rightWidth: 480 },
   projectTreeExpanded: false,
   expandedDirs: {},
@@ -180,6 +182,8 @@ function renderModelSelects() {
     const prev = sel.value;
     if (id === "select-reviewer") {
       sel.innerHTML = `<option value="">(Sin reviewer)</option>${optionsHtml}`;
+    } else if (id === "select-chat-model" && models.length) {
+      sel.innerHTML = `<option value="auto">✨ Auto · según pregunta y tokens</option>${optionsHtml}`;
     } else {
       sel.innerHTML = optionsHtml;
     }
@@ -187,7 +191,8 @@ function renderModelSelects() {
   }
 
   if (!state.orchManualOverride && !state.orchPresetApplied && models.length && window.OrchestaCore) {
-    applyOrchestratorPreset("neon-claude", true);
+    const presetSel = document.getElementById("select-orch-preset");
+    applyOrchestratorPreset(presetSel?.value || "auto", true);
     state.orchPresetApplied = true;
   }
 }
@@ -195,7 +200,10 @@ function renderModelSelects() {
 function applyOrchestratorPreset(presetId, silent = false) {
   if (!window.OrchestaCore) return;
   const models = allSelectableModels();
-  const pick = window.OrchestaCore.pickOrchestratorPreset(presetId, models);
+  const pick =
+    presetId === "auto"
+      ? window.OrchestaCore.pickAutoPipeline(models, state.usage, "implementa el cambio")
+      : window.OrchestaCore.pickOrchestratorPreset(presetId, models);
   const pEl = document.getElementById("select-planner");
   const eEl = document.getElementById("select-executor");
   const rEl = document.getElementById("select-reviewer");
@@ -216,7 +224,96 @@ function applyOrchestratorPreset(presetId, silent = false) {
 function findModelTargetById(id) {
   const m = allSelectableModels().find((x) => x.id === id);
   if (!m) return null;
-  return { provider: m.provider, model: m.model, endpoint: m.endpoint || null };
+  return toModelTarget(m);
+}
+
+function toModelTarget(m) {
+  return { provider: m.provider, model: m.model, endpoint: m.endpoint || null, label: m.label || m.model };
+}
+
+/** Elige IA principal + alternativas para cambiar solas si se quedan sin tokens. */
+function resolveDirectTarget(selValue, promptText) {
+  const core = window.OrchestaCore;
+  const models = allSelectableModels();
+  if (!core || !models.length) return { primary: findModelTargetById(selValue), fallbacks: [], task: "codigo" };
+  const task = core.classifyPrompt(promptText);
+  const primaryModel =
+    selValue === "auto" || !models.some((m) => m.id === selValue)
+      ? core.rankModelsForTask(models, state.usage, task)[0]
+      : models.find((m) => m.id === selValue);
+  const fallbacks = core.fallbackModels(models, state.usage, task, [primaryModel?.id]).map(toModelTarget);
+  return { primary: primaryModel ? toModelTarget(primaryModel) : null, fallbacks, task };
+}
+
+function usageKeysInUse() {
+  const core = window.OrchestaCore;
+  const keys = new Set(allSelectableModels().map((m) => core?.usageKeyForProvider(m.provider)));
+  for (const u of state.usage) if (u.used_tokens > 0 || u.exhausted) keys.add(u.key);
+  return state.usage.filter((u) => keys.has(u.key));
+}
+
+function renderUsagePanel() {
+  const box = document.getElementById("usage-panel");
+  if (!box || !window.OrchestaCore) return;
+  const fmt = window.OrchestaCore.formatTokens;
+  const hhmm = (secs) => new Date(secs * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const rows = usageKeysInUse();
+  if (!rows.length) {
+    box.innerHTML = `<span class="muted-xs">Conecta una IA en Cuentas para ver sus tokens.</span>`;
+    return;
+  }
+  box.innerHTML = rows
+    .map((u) => {
+      const pct = Math.round((u.unlimited ? 1 : u.remaining_ratio) * 100);
+      const level = u.unlimited ? "ok" : u.exhausted ? "out" : pct < 20 ? "low" : pct < 50 ? "mid" : "ok";
+      const right = u.unlimited
+        ? "∞ local"
+        : u.exhausted
+          ? `Sin tokens · ${hhmm(u.exhausted_until || u.resets_at)}`
+          : `${u.source === "api" ? "" : "~"}${fmt(u.remaining_tokens)} / ${fmt(u.budget_tokens)}`;
+      const editing = state.usageEditKey === u.key && !u.unlimited;
+      return `
+        <div class="usage-row usage-row--${level}">
+          <button class="usage-head" data-usage-key="${escapeHtml(u.key)}" type="button" title="${
+            u.unlimited ? "Modelo local: sin límite" : `Reinicia ${hhmm(u.resets_at)} · ${u.source === "api" ? "dato real de la API" : "estimado"}`
+          }">
+            <span class="usage-name">${escapeHtml(u.label)}</span>
+            <span class="usage-val">${escapeHtml(right)}</span>
+          </button>
+          <div class="usage-bar"><span style="width:${pct}%"></span></div>
+          ${
+            editing
+              ? `<div class="usage-edit">
+                   <label>Tokens <input id="usage-budget" class="input" type="number" min="1" step="10" value="${Math.round(u.budget_tokens / 1000)}" />k</label>
+                   <label>cada <input id="usage-hours" class="input" type="number" min="1" max="744" value="${u.window_hours}" />h</label>
+                   <button class="btn-xs" data-usage-save="${escapeHtml(u.key)}" type="button">Guardar</button>
+                   <button class="btn-xs" data-usage-reset="${escapeHtml(u.key)}" type="button">Reiniciar</button>
+                 </div>`
+              : ""
+          }
+        </div>`;
+    })
+    .join("");
+
+  box.querySelectorAll("[data-usage-key]").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.usageEditKey = state.usageEditKey === b.dataset.usageKey ? null : b.dataset.usageKey;
+      renderUsagePanel();
+    })
+  );
+  box.querySelector("[data-usage-save]")?.addEventListener("click", async (e) => {
+    const key = e.currentTarget.dataset.usageSave;
+    const budgetK = Number(document.getElementById("usage-budget")?.value) || 0;
+    const hours = Number(document.getElementById("usage-hours")?.value) || 5;
+    state.usage = await invoke("set_usage_budget", { key, budgetTokens: Math.round(budgetK * 1000), windowHours: hours });
+    state.usageEditKey = null;
+    renderUsagePanel();
+  });
+  box.querySelector("[data-usage-reset]")?.addEventListener("click", async (e) => {
+    state.usage = await invoke("reset_usage", { key: e.currentTarget.dataset.usageReset });
+    state.usageEditKey = null;
+    renderUsagePanel();
+  });
 }
 
 async function refreshDiscoveryAndAuth() {
@@ -233,6 +330,7 @@ async function refreshDiscoveryAndAuth() {
   ]);
   state.discovery = disc;
   state.auth = auth;
+  state.usage = await invoke("get_usage").catch(() => state.usage);
   state.skills = skills;
   state.plugins = plugins;
   state.sshHosts = sshHosts;
@@ -311,6 +409,8 @@ function syncProjectOrchestratorToUi() {
   document.querySelectorAll("[data-orch-preset]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.orchPreset === orch.preset);
   });
+  const presetSel = document.getElementById("select-orch-preset");
+  if (presetSel && [...presetSel.options].some((o) => o.value === orch.preset)) presetSel.value = orch.preset;
 }
 
 async function persistCurrentProjectOrchestrator() {
@@ -318,8 +418,7 @@ async function persistCurrentProjectOrchestrator() {
   state.projectConfig.orchestrator = {
     mode: state.chatMode,
     preset:
-      document.querySelector("[data-orch-preset].active")?.dataset.orchPreset ||
-      (state.orchManualOverride ? "custom" : "neon-claude"),
+      (state.orchManualOverride ? "custom" : document.getElementById("select-orch-preset")?.value || "auto"),
     planner_model: document.getElementById("select-planner")?.value || "",
     executor_model: document.getElementById("select-executor")?.value || "",
     reviewer_model: document.getElementById("select-reviewer")?.value || "",
@@ -853,6 +952,11 @@ function renderLeftSidebar() {
              </div>`
       }
       <div class="side-title-row">
+        <span class="side-label">Tokens por IA</span>
+        <span class="muted-xs" title="Clic en una IA para ajustar su presupuesto">Auto</span>
+      </div>
+      <div id="usage-panel" class="usage-panel"></div>
+      <div class="side-title-row">
         <span class="side-label">Conversaciones</span>
       </div>
       <div class="tree-list">
@@ -895,6 +999,7 @@ function renderLeftSidebar() {
       }
     `;
 
+    renderUsagePanel();
     document.getElementById("btn-open-folder")?.addEventListener("click", () => openProjectFolder());
     document.getElementById("btn-proj-config")?.addEventListener("click", openProjectConfigModal);
     document.getElementById("btn-toggle-proj-tree")?.addEventListener("click", () => {
@@ -1975,7 +2080,7 @@ function openProjectConfigModal() {
       enabled_skills: enabledSkills,
       orchestrator: {
         mode: state.chatMode,
-        preset: document.querySelector("[data-orch-preset].active")?.dataset.orchPreset || "neon-claude",
+        preset: document.getElementById("select-orch-preset")?.value || "auto",
         planner_model: document.getElementById("select-planner")?.value || "",
         executor_model: document.getElementById("select-executor")?.value || "",
         reviewer_model: document.getElementById("select-reviewer")?.value || "",
@@ -2395,9 +2500,9 @@ async function sendChatOrOrchestrate(inputId = "chat-input") {
   try {
     if (state.chatMode === "chat") {
       const selId = inputId === "ag-input" ? "ag-select-model" : "select-chat-model";
-      const target = findModelTargetById(document.getElementById(selId)?.value);
+      const { primary: target, fallbacks } = resolveDirectTarget(document.getElementById(selId)?.value, promptText);
       if (!target) throw new Error("Selecciona un modelo disponible.");
-      state.messages.push({ role: "assistant", content: "", label: lite ? `${target.model} · ⚡` : target.model, time: nowTime(), runId, stage: "chat", edits: [] });
+      state.messages.push({ role: "assistant", content: "", label: lite ? `${target.label} · ⚡` : target.label, time: nowTime(), runId, stage: "chat", edits: [] });
       state.streamingMsgIndex = state.messages.length - 1;
       renderChatMessages();
 
@@ -2414,11 +2519,24 @@ async function sendChatOrOrchestrate(inputId = "chat-input") {
         systemContext: sysCtx,
         projectRoot: state.workspaceRoot,
         lite,
+        fallbacks,
       });
     } else {
       const plannerSel = document.getElementById("select-planner");
       const executorSel = document.getElementById("select-executor");
       const reviewerSel = document.getElementById("select-reviewer");
+      const core = window.OrchestaCore;
+      const allModels = allSelectableModels();
+      const task = core ? core.classifyPrompt(promptText) : "codigo";
+      const presetVal = document.getElementById("select-orch-preset")?.value;
+      if (core && presetVal === "auto" && !state.orchManualOverride) {
+        // Auto: elige por pregunta + tokens restantes en cada envío.
+        const auto = core.pickAutoPipeline(allModels, state.usage, promptText);
+        if (auto.planner) plannerSel.value = auto.planner;
+        if (auto.executor) executorSel.value = auto.executor;
+        reviewerSel.value = auto.reviewer;
+      }
+      const orchFallbacks = core ? core.fallbackModels(allModels, state.usage, task, [], 5).map(toModelTarget) : [];
       const planner = findModelTargetById(plannerSel.value);
       const executor = findModelTargetById(executorSel.value);
       const revId = reviewerSel.value;
@@ -2449,6 +2567,7 @@ async function sendChatOrOrchestrate(inputId = "chat-input") {
         reviewer,
         systemContext: sysCtx,
         projectRoot: state.workspaceRoot,
+        fallbacks: orchFallbacks,
       });
     }
   } catch (err) {
@@ -2797,6 +2916,23 @@ async function init() {
           openGeneratedArtifactInEditor(arts[0]);
         }
       }
+    });
+    await listen("ai://switch", (ev) => {
+      const p = ev.payload || {};
+      const msg = state.messages[state.streamingMsgIndex];
+      showToast(`${p.from} sin tokens → sigue ${p.to}`);
+      if (!msg || msg.runId !== p.run_id) return;
+      if (msg.role === "orchestrator" && msg.stages?.[p.stage]) {
+        msg.stages[p.stage] = { ...msg.stages[p.stage], label: p.to, content: "", status: "running", error: null };
+      } else {
+        msg.label = `${p.to}${msg.label?.endsWith("⚡") ? " · ⚡" : ""}`;
+        msg.content = "";
+      }
+      renderChatMessages();
+    });
+    await listen("usage://update", (ev) => {
+      if (Array.isArray(ev.payload)) state.usage = ev.payload;
+      renderUsagePanel();
     });
     await listen("ai://edits", (ev) => {
       const evRunId = ev.payload?.run_id || ev.payload?.runId;

@@ -13,6 +13,7 @@ use crate::gentle::compile_gentle_prompt;
 use crate::logs::emit_log;
 use crate::migration::active_migrated_context_prompt;
 use crate::project_config::project_skills_and_context_prompt;
+use crate::usage;
 
 /// Modo IA directa rápida: solo el contexto que manda la UI, sin Gentle,
 /// skills ni contexto migrado, para que la primera respuesta llegue antes.
@@ -46,11 +47,141 @@ fn compose_system_prompt(
     parts.join("\n\n")
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub struct ModelTarget {
     pub provider: String, // claude_cli | codex_cli | gemini_cli | agy_cli | anthropic | gemini | openai | ollama | local_openai
     pub model: String,
     pub endpoint: Option<String>,
+    #[serde(default)]
+    pub label: Option<String>,
+}
+
+impl ModelTarget {
+    fn display(&self) -> String {
+        self.label.clone().unwrap_or_else(|| self.model.clone())
+    }
+}
+
+/// Aviso a la UI: la IA de una fase se quedó sin tokens y se cambió a otra.
+#[derive(Debug, Clone, Serialize)]
+pub struct AiSwitchEvent {
+    pub run_id: String,
+    pub stage: String,
+    pub from: String,
+    pub to: String,
+    pub reason: String,
+}
+
+/// Orden de intento: la IA elegida primero y luego las alternativas, sin
+/// repetir y saltando las que ya están agotadas (salvo que no quede ninguna).
+fn candidate_order(
+    primary: &ModelTarget,
+    fallbacks: &[ModelTarget],
+    mut exhausted: impl FnMut(&ModelTarget) -> bool,
+) -> Vec<ModelTarget> {
+    let mut all: Vec<ModelTarget> = Vec::new();
+    for t in std::iter::once(primary).chain(fallbacks.iter()) {
+        if !all
+            .iter()
+            .any(|x| x.provider == t.provider && x.model == t.model)
+        {
+            all.push(t.clone());
+        }
+    }
+    let alive: Vec<ModelTarget> = all.iter().filter(|t| !exhausted(t)).cloned().collect();
+    if alive.is_empty() {
+        all
+    } else {
+        alive
+    }
+}
+
+pub fn emit_usage(app: &AppHandle) {
+    let _ = app.emit("usage://update", usage::snapshot());
+}
+
+/// Ejecuta una fase con cambio automático de IA cuando la actual responde
+/// que no tiene tokens / cuota. Registra el consumo estimado de tokens.
+async fn run_with_fallback(
+    app: &AppHandle,
+    run_id: &str,
+    stage: &str,
+    primary: &ModelTarget,
+    fallbacks: &[ModelTarget],
+    messages: &[ChatMessage],
+    system_prompt: &str,
+) -> Result<(String, ModelTarget), String> {
+    let order = usage::with_store(
+        |s, now| candidate_order(primary, fallbacks, |t| s.is_exhausted(&t.provider, now)),
+        false,
+    );
+    let input_tokens = usage::estimate_tokens(system_prompt)
+        + messages
+            .iter()
+            .map(|m| usage::estimate_tokens(&m.content))
+            .sum::<u64>();
+
+    let mut last_err = String::from("No hay IAs disponibles.");
+    let mut prev: Option<ModelTarget> = None;
+    for (idx, target) in order.iter().enumerate() {
+        // Si otra IA del mismo grupo de cuota ya se agotó en este run, saltarla.
+        if idx > 0 && usage::with_store(|s, now| s.is_exhausted(&target.provider, now), false) {
+            continue;
+        }
+        if let Some(p) = &prev {
+            let _ = app.emit(
+                "ai://switch",
+                AiSwitchEvent {
+                    run_id: run_id.to_string(),
+                    stage: stage.to_string(),
+                    from: p.display(),
+                    to: target.display(),
+                    reason: last_err.chars().take(160).collect(),
+                },
+            );
+            emit_log(
+                app,
+                "warn",
+                "tokens",
+                format!(
+                    "{} sin tokens → cambiando a {} ({stage})",
+                    p.display(),
+                    target.display()
+                ),
+            );
+        }
+        let res = run_provider_stream(app, run_id, stage, target, messages, system_prompt).await;
+        let quota = match &res {
+            Ok(text) => usage::output_is_quota_notice(text),
+            Err(e) => usage::detect_quota_error(e),
+        };
+        if let Some(reset) = quota {
+            let msg = match &res {
+                Ok(t) => t.trim().to_string(),
+                Err(e) => e.clone(),
+            };
+            usage::with_store(
+                |s, now| s.mark_exhausted(&target.provider, reset, &msg, now),
+                true,
+            );
+            emit_usage(app);
+            last_err = msg;
+            prev = Some(target.clone());
+            continue;
+        }
+        return match res {
+            Ok(text) => {
+                let tokens = input_tokens + usage::estimate_tokens(&text);
+                usage::with_store(|s, now| s.record(&target.provider, tokens, now), true);
+                emit_usage(app);
+                Ok((text, target.clone()))
+            }
+            Err(e) => Err(e),
+        };
+    }
+    Err(format!(
+        "Todas las IAs disponibles están sin tokens. Último error: {last_err}"
+    ))
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -102,6 +233,7 @@ impl AiManager {
         system_context: String,
         project_root: Option<String>,
         lite: bool,
+        fallbacks: Vec<ModelTarget>,
     ) -> Result<String, String> {
         let (tx, rx) = oneshot::channel::<()>();
         {
@@ -129,7 +261,7 @@ impl AiManager {
 
         let res = tokio::select! {
             _ = rx => Err("Generación cancelada por el usuario.".to_string()),
-            r = run_provider_stream(&app, &run_id, "chat", &target, &messages, &full_system) => r,
+            r = run_with_fallback(&app, &run_id, "chat", &target, &fallbacks, &messages, &full_system) => r.map(|(t, _)| t),
         };
 
         {
@@ -150,7 +282,12 @@ impl AiManager {
                     );
                 }
                 emit_chunk(&app, &run_id, "chat", "", true, None);
-                emit_log(&app, "ok", "ai", format!("Respuesta completada ({} chars)", text.len()));
+                emit_log(
+                    &app,
+                    "ok",
+                    "ai",
+                    format!("Respuesta completada ({} chars)", text.len()),
+                );
             }
             Err(err) => {
                 emit_chunk(&app, &run_id, "chat", "", true, Some(err.clone()));
@@ -171,6 +308,7 @@ impl AiManager {
         reviewer: Option<ModelTarget>,
         system_context: String,
         project_root: Option<String>,
+        fallbacks: Vec<ModelTarget>,
     ) -> Result<(), String> {
         let (tx, mut rx) = oneshot::channel::<()>();
         {
@@ -198,7 +336,7 @@ impl AiManager {
         let plan_sys = compose_system_prompt(&base_sys, Some("planner"), project_root.as_deref());
         let plan_res = tokio::select! {
             _ = &mut rx => Err("Orquestación cancelada.".to_string()),
-            r = run_provider_stream(&app, &run_id, "planner", &planner, &plan_msgs, &plan_sys) => r,
+            r = run_with_fallback(&app, &run_id, "planner", &planner, &fallbacks, &plan_msgs, &plan_sys) => r.map(|(t, _)| t),
         };
 
         let plan_text = match plan_res {
@@ -220,7 +358,10 @@ impl AiManager {
             &app,
             "info",
             "orchestrator",
-            format!("Fase 2/3 Executor: {} ({})", executor.provider, executor.model),
+            format!(
+                "Fase 2/3 Executor: {} ({})",
+                executor.provider, executor.model
+            ),
         );
         let exec_msgs = vec![ChatMessage {
             role: "user".into(),
@@ -232,7 +373,7 @@ impl AiManager {
         let exec_sys = compose_system_prompt(&base_sys, Some("executor"), project_root.as_deref());
         let exec_res = tokio::select! {
             _ = &mut rx => Err("Orquestación cancelada.".to_string()),
-            r = run_provider_stream(&app, &run_id, "executor", &executor, &exec_msgs, &exec_sys) => r,
+            r = run_with_fallback(&app, &run_id, "executor", &executor, &fallbacks, &exec_msgs, &exec_sys) => r.map(|(t, _)| t),
         };
 
         let exec_text = match exec_res {
@@ -274,16 +415,22 @@ impl AiManager {
                 ),
             }];
 
-            let rev_sys = compose_system_prompt(&base_sys, Some("reviewer"), project_root.as_deref());
+            let rev_sys =
+                compose_system_prompt(&base_sys, Some("reviewer"), project_root.as_deref());
             let rev_res = tokio::select! {
                 _ = &mut rx => Err("Orquestación cancelada.".to_string()),
-                r = run_provider_stream(&app, &run_id, "reviewer", &rev, &rev_msgs, &rev_sys) => r,
+                r = run_with_fallback(&app, &run_id, "reviewer", &rev, &fallbacks, &rev_msgs, &rev_sys) => r.map(|(t, _)| t),
             };
 
             match rev_res {
                 Ok(_) => {
                     emit_chunk(&app, &run_id, "reviewer", "", true, None);
-                    emit_log(&app, "ok", "orchestrator", "Orquestación completada (3 fases)");
+                    emit_log(
+                        &app,
+                        "ok",
+                        "orchestrator",
+                        "Orquestación completada (3 fases)",
+                    );
                 }
                 Err(e) => {
                     emit_chunk(&app, &run_id, "reviewer", "", true, Some(e.clone()));
@@ -291,7 +438,12 @@ impl AiManager {
                 }
             }
         } else {
-            emit_log(&app, "ok", "orchestrator", "Orquestación completada (2 fases)");
+            emit_log(
+                &app,
+                "ok",
+                "orchestrator",
+                "Orquestación completada (2 fases)",
+            );
         }
 
         self.remove_cancel(&run_id);
@@ -349,17 +501,21 @@ async fn run_provider_stream(
             stream_anthropic(app, run_id, stage, &target.model, messages, system_prompt).await
         }
         "gemini" => stream_gemini(app, run_id, stage, &target.model, messages, system_prompt).await,
-        "openai" => stream_openai_compat(
-            app,
-            run_id,
-            stage,
-            "https://api.openai.com/v1/chat/completions",
-            keychain_get("openai").ok_or_else(|| "Falta API Key de OpenAI (ChatGPT) en IAs y Cuentas.".to_string())?,
-            &target.model,
-            messages,
-            system_prompt,
-        )
-        .await,
+        "openai" => {
+            stream_openai_compat(
+                app,
+                run_id,
+                stage,
+                "https://api.openai.com/v1/chat/completions",
+                keychain_get("openai").ok_or_else(|| {
+                    "Falta API Key de OpenAI (ChatGPT) en IAs y Cuentas.".to_string()
+                })?,
+                &target.model,
+                messages,
+                system_prompt,
+            )
+            .await
+        }
         "local_openai" => {
             let base = target
                 .endpoint
@@ -385,7 +541,16 @@ async fn run_provider_stream(
                 .as_deref()
                 .unwrap_or("http://127.0.0.1:11434")
                 .trim_end_matches('/');
-            stream_ollama(app, run_id, stage, base, &target.model, messages, system_prompt).await
+            stream_ollama(
+                app,
+                run_id,
+                stage,
+                base,
+                &target.model,
+                messages,
+                system_prompt,
+            )
+            .await
         }
         other => Err(format!("Proveedor de IA no soportado: {other}")),
     }
@@ -464,8 +629,9 @@ async fn stream_claude_cli(
     messages: &[ChatMessage],
     system_prompt: &str,
 ) -> Result<String, String> {
-    let bin = which_cli("claude")
-        .ok_or_else(|| "Inicia sesión con Claude en Cuentas e IAs para activar Claude.".to_string())?;
+    let bin = which_cli("claude").ok_or_else(|| {
+        "Inicia sesión con Claude en Cuentas e IAs para activar Claude.".to_string()
+    })?;
     let combined = build_cli_prompt(messages, system_prompt);
 
     let mut args = vec!["-p", combined.as_str(), "--output-format", "text"];
@@ -486,8 +652,9 @@ async fn stream_codex_cli(
     messages: &[ChatMessage],
     system_prompt: &str,
 ) -> Result<String, String> {
-    let bin = which_cli("codex")
-        .ok_or_else(|| "Inicia sesión con ChatGPT en Cuentas e IAs para activar Codex/ChatGPT.".to_string())?;
+    let bin = which_cli("codex").ok_or_else(|| {
+        "Inicia sesión con ChatGPT en Cuentas e IAs para activar Codex/ChatGPT.".to_string()
+    })?;
     let combined = build_cli_prompt(messages, system_prompt);
 
     let mut args = vec!["exec", "--skip-git-repo-check"];
@@ -590,6 +757,12 @@ async fn stream_anthropic(
         .await
         .map_err(|e| format!("Error conectando con Anthropic: {e}"))?;
 
+    capture_rate_limit_headers(
+        "anthropic",
+        resp.headers(),
+        "anthropic-ratelimit-tokens-remaining",
+        "anthropic-ratelimit-tokens-limit",
+    );
     if !resp.status().is_success() {
         let code = resp.status();
         let err_body = resp.text().await.unwrap_or_default();
@@ -637,7 +810,11 @@ async fn stream_gemini(
     let contents: Vec<serde_json::Value> = messages
         .iter()
         .map(|m| {
-            let role = if m.role == "assistant" { "model" } else { "user" };
+            let role = if m.role == "assistant" {
+                "model"
+            } else {
+                "user"
+            };
             serde_json::json!({ "role": role, "parts": [{ "text": m.content }] })
         })
         .collect();
@@ -727,6 +904,14 @@ async fn stream_openai_compat(
         .await
         .map_err(|e| format!("Error conectando con modelo OpenAI-compatible: {e}"))?;
 
+    if url.contains("api.openai.com") {
+        capture_rate_limit_headers(
+            "openai",
+            resp.headers(),
+            "x-ratelimit-remaining-tokens",
+            "x-ratelimit-limit-tokens",
+        );
+    }
     if !resp.status().is_success() {
         let code = resp.status();
         let err_body = resp.text().await.unwrap_or_default();
@@ -822,6 +1007,28 @@ async fn stream_ollama(
     Ok(full)
 }
 
+fn capture_rate_limit_headers(
+    provider: &str,
+    headers: &reqwest::header::HeaderMap,
+    remaining_header: &str,
+    limit_header: &str,
+) {
+    let num = |h: &str| {
+        headers
+            .get(h)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse::<u64>().ok())
+    };
+    let remaining = num(remaining_header);
+    let limit = num(limit_header);
+    if remaining.is_some() || limit.is_some() {
+        usage::with_store(
+            |s, now| s.set_api_limits(provider, remaining, limit, now),
+            true,
+        );
+    }
+}
+
 pub fn extract_file_edits(text: &str) -> Vec<ProposedFileEdit> {
     let mut edits = Vec::new();
     let mut rest = text;
@@ -849,6 +1056,30 @@ pub fn extract_file_edits(text: &str) -> Vec<ProposedFileEdit> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn t(provider: &str, model: &str) -> ModelTarget {
+        ModelTarget {
+            provider: provider.into(),
+            model: model.into(),
+            endpoint: None,
+            label: None,
+        }
+    }
+
+    #[test]
+    fn candidate_order_dedupes_and_skips_exhausted() {
+        let primary = t("claude_cli", "sonnet");
+        let fb = vec![
+            t("claude_cli", "sonnet"),
+            t("codex_cli", "default"),
+            t("ollama", "qwen"),
+        ];
+        let order = candidate_order(&primary, &fb, |x| x.provider == "claude_cli");
+        assert_eq!(order, vec![t("codex_cli", "default"), t("ollama", "qwen")]);
+        // Si todas están agotadas, igual se intenta (puede haberse reiniciado la cuota).
+        let order = candidate_order(&primary, &[], |_| true);
+        assert_eq!(order, vec![primary]);
+    }
 
     #[test]
     fn test_lite_prompt_skips_harness() {

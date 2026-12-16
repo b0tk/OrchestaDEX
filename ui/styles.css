@@ -2874,3 +2874,82 @@ html:not([data-os="macos"]) .traffic-spacer {
   background: var(--nv-secondary-48);
   color: #ffffff;
 }
+
+/* Tokens por IA (lateral) */
+.usage-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 6px 8px;
+}
+
+.usage-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.usage-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--nv-text);
+  font: 12px/1.3 var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+
+.usage-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-val {
+  flex-shrink: 0;
+  color: var(--nv-muted);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.usage-bar {
+  height: 4px;
+  border-radius: 4px;
+  background: var(--nv-accent-40);
+  overflow: hidden;
+}
+
+.usage-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--nv-secondary), var(--nv-primary));
+  transition: width 240ms ease;
+}
+
+.usage-row--mid .usage-bar span { background: linear-gradient(90deg, var(--nv-secondary), var(--nv-secondary-tint)); }
+.usage-row--low .usage-bar span { background: var(--nv-warn); }
+.usage-row--out .usage-val { color: var(--nv-danger); }
+.usage-row--out .usage-name { color: var(--nv-muted); }
+
+.usage-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--nv-muted);
+}
+
+.usage-edit .input {
+  width: 58px;
+  height: 22px;
+  padding: 0 4px;
+  margin: 0 2px;
+  font-size: 11px;
+}
