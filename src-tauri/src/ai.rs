@@ -1,0 +1,844 @@
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter};
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::sync::oneshot;
+
+use crate::auth::{ensure_npm_cli, keychain_get};
+use crate::discovery::{enriched_path, which_cli};
+use crate::gentle::compile_gentle_prompt;
+use crate::logs::emit_log;
+use crate::migration::active_migrated_context_prompt;
+use crate::project_config::project_skills_and_context_prompt;
+
+fn compose_system_prompt(
+    system_context: &str,
+    stage: Option<&str>,
+    project_root: Option<&str>,
+) -> String {
+    let mut parts = Vec::new();
+    if !system_context.trim().is_empty() {
+        parts.push(system_context.trim().to_string());
+    }
+    let (skills_block, gentle_override) = project_skills_and_context_prompt(project_root);
+    if gentle_override.unwrap_or(true) {
+        let gentle_block = compile_gentle_prompt(stage);
+        if !gentle_block.is_empty() {
+            parts.push(gentle_block);
+        }
+    }
+    if !skills_block.is_empty() {
+        parts.push(skills_block);
+    }
+    let migrated_block = active_migrated_context_prompt();
+    if !migrated_block.is_empty() {
+        parts.push(migrated_block);
+    }
+    parts.join("\n\n")
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ModelTarget {
+    pub provider: String, // claude_cli | codex_cli | gemini_cli | agy_cli | anthropic | gemini | openai | ollama | local_openai
+    pub model: String,
+    pub endpoint: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ChatMessage {
+    pub role: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AiChunkEvent {
+    pub run_id: String,
+    pub stage: String,
+    pub delta: String,
+    pub done: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ProposedFileEdit {
+    pub path: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AiEditsEvent {
+    pub run_id: String,
+    pub edits: Vec<ProposedFileEdit>,
+}
+
+#[derive(Clone, Default)]
+pub struct AiManager {
+    cancels: Arc<Mutex<HashMap<String, oneshot::Sender<()>>>>,
+}
+
+impl AiManager {
+    pub fn cancel(&self, run_id: &str) {
+        let mut guard = self.cancels.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(tx) = guard.remove(run_id) {
+            let _ = tx.send(());
+        }
+    }
+
+    pub async fn chat_stream(
+        &self,
+        app: AppHandle,
+        run_id: String,
+        target: ModelTarget,
+        messages: Vec<ChatMessage>,
+        system_context: String,
+        project_root: Option<String>,
+    ) -> Result<String, String> {
+        let (tx, rx) = oneshot::channel::<()>();
+        {
+            let mut guard = self.cancels.lock().unwrap_or_else(|e| e.into_inner());
+            guard.insert(run_id.clone(), tx);
+        }
+
+        let full_system = compose_system_prompt(&system_context, Some("chat"), project_root.as_deref());
+
+        emit_log(
+            &app,
+            "info",
+            "ai",
+            format!("Chat -> {} ({})", target.provider, target.model),
+        );
+
+        let res = tokio::select! {
+            _ = rx => Err("Generación cancelada por el usuario.".to_string()),
+            r = run_provider_stream(&app, &run_id, "chat", &target, &messages, &full_system) => r,
+        };
+
+        {
+            let mut guard = self.cancels.lock().unwrap_or_else(|e| e.into_inner());
+            guard.remove(&run_id);
+        }
+
+        match &res {
+            Ok(text) => {
+                let edits = extract_file_edits(text);
+                if !edits.is_empty() {
+                    let _ = app.emit(
+                        "ai://edits",
+                        AiEditsEvent {
+                            run_id: run_id.clone(),
+                            edits,
+                        },
+                    );
+                }
+                emit_chunk(&app, &run_id, "chat", "", true, None);
+                emit_log(&app, "ok", "ai", format!("Respuesta completada ({} chars)", text.len()));
+            }
+            Err(err) => {
+                emit_chunk(&app, &run_id, "chat", "", true, Some(err.clone()));
+                emit_log(&app, "error", "ai", err.clone());
+            }
+        }
+
+        res
+    }
+
+    pub async fn orchestrate(
+        &self,
+        app: AppHandle,
+        run_id: String,
+        prompt: String,
+        planner: ModelTarget,
+        executor: ModelTarget,
+        reviewer: Option<ModelTarget>,
+        system_context: String,
+        project_root: Option<String>,
+    ) -> Result<(), String> {
+        let (tx, mut rx) = oneshot::channel::<()>();
+        {
+            let mut guard = self.cancels.lock().unwrap_or_else(|e| e.into_inner());
+            guard.insert(run_id.clone(), tx);
+        }
+
+        let base_sys = system_context;
+
+        // Stage 1: Planner
+        emit_chunk(&app, &run_id, "planner", "", false, None);
+        emit_log(
+            &app,
+            "info",
+            "orchestrator",
+            format!("Fase 1/3 Planner: {} ({})", planner.provider, planner.model),
+        );
+        let plan_msgs = vec![ChatMessage {
+            role: "user".into(),
+            content: format!(
+                "Actúa como Arquitecto Planificador. Analiza el contexto del proyecto y entrega un plan numerado conciso (archivos a tocar y pasos exactos) para resolver:\n\n{prompt}"
+            ),
+        }];
+
+        let plan_sys = compose_system_prompt(&base_sys, Some("planner"), project_root.as_deref());
+        let plan_res = tokio::select! {
+            _ = &mut rx => Err("Orquestación cancelada.".to_string()),
+            r = run_provider_stream(&app, &run_id, "planner", &planner, &plan_msgs, &plan_sys) => r,
+        };
+
+        let plan_text = match plan_res {
+            Ok(t) => {
+                emit_chunk(&app, &run_id, "planner", "", true, None);
+                t
+            }
+            Err(e) => {
+                emit_chunk(&app, &run_id, "planner", "", true, Some(e.clone()));
+                emit_log(&app, "error", "orchestrator", e.clone());
+                self.remove_cancel(&run_id);
+                return Err(e);
+            }
+        };
+
+        // Stage 2: Executor
+        emit_chunk(&app, &run_id, "executor", "", false, None);
+        emit_log(
+            &app,
+            "info",
+            "orchestrator",
+            format!("Fase 2/3 Executor: {} ({})", executor.provider, executor.model),
+        );
+        let exec_msgs = vec![ChatMessage {
+            role: "user".into(),
+            content: format!(
+                "Actúa como Ingeniero Ejecutor. Sigue este plan al pie de la letra:\n\n{plan_text}\n\nSolicitud original:\n{prompt}\n\nCuando generes archivos completos o modificados, envuélvelos opcionalmente así:\n<<<FILE:ruta/relativa.ext>>>\n(código completo)\n<<<END>>>"
+            ),
+        }];
+
+        let exec_sys = compose_system_prompt(&base_sys, Some("executor"), project_root.as_deref());
+        let exec_res = tokio::select! {
+            _ = &mut rx => Err("Orquestación cancelada.".to_string()),
+            r = run_provider_stream(&app, &run_id, "executor", &executor, &exec_msgs, &exec_sys) => r,
+        };
+
+        let exec_text = match exec_res {
+            Ok(t) => {
+                emit_chunk(&app, &run_id, "executor", "", true, None);
+                let edits = extract_file_edits(&t);
+                if !edits.is_empty() {
+                    let _ = app.emit(
+                        "ai://edits",
+                        AiEditsEvent {
+                            run_id: run_id.clone(),
+                            edits,
+                        },
+                    );
+                }
+                t
+            }
+            Err(e) => {
+                emit_chunk(&app, &run_id, "executor", "", true, Some(e.clone()));
+                emit_log(&app, "error", "orchestrator", e.clone());
+                self.remove_cancel(&run_id);
+                return Err(e);
+            }
+        };
+
+        // Stage 3: Reviewer (optional)
+        if let Some(rev) = reviewer {
+            emit_chunk(&app, &run_id, "reviewer", "", false, None);
+            emit_log(
+                &app,
+                "info",
+                "orchestrator",
+                format!("Fase 3/3 Reviewer: {} ({})", rev.provider, rev.model),
+            );
+            let rev_msgs = vec![ChatMessage {
+                role: "user".into(),
+                content: format!(
+                    "Actúa como Revisor Senior. Audita la implementación propuesta en busca de bugs, seguridad o regresiones:\n\n{exec_text}"
+                ),
+            }];
+
+            let rev_sys = compose_system_prompt(&base_sys, Some("reviewer"), project_root.as_deref());
+            let rev_res = tokio::select! {
+                _ = &mut rx => Err("Orquestación cancelada.".to_string()),
+                r = run_provider_stream(&app, &run_id, "reviewer", &rev, &rev_msgs, &rev_sys) => r,
+            };
+
+            match rev_res {
+                Ok(_) => {
+                    emit_chunk(&app, &run_id, "reviewer", "", true, None);
+                    emit_log(&app, "ok", "orchestrator", "Orquestación completada (3 fases)");
+                }
+                Err(e) => {
+                    emit_chunk(&app, &run_id, "reviewer", "", true, Some(e.clone()));
+                    emit_log(&app, "error", "orchestrator", e.clone());
+                }
+            }
+        } else {
+            emit_log(&app, "ok", "orchestrator", "Orquestación completada (2 fases)");
+        }
+
+        self.remove_cancel(&run_id);
+        Ok(())
+    }
+
+    fn remove_cancel(&self, run_id: &str) {
+        let mut guard = self.cancels.lock().unwrap_or_else(|e| e.into_inner());
+        guard.remove(run_id);
+    }
+}
+
+fn emit_chunk(
+    app: &AppHandle,
+    run_id: &str,
+    stage: &str,
+    delta: &str,
+    done: bool,
+    error: Option<String>,
+) {
+    let _ = app.emit(
+        "ai://chunk",
+        AiChunkEvent {
+            run_id: run_id.to_string(),
+            stage: stage.to_string(),
+            delta: delta.to_string(),
+            done,
+            error,
+        },
+    );
+}
+
+async fn run_provider_stream(
+    app: &AppHandle,
+    run_id: &str,
+    stage: &str,
+    target: &ModelTarget,
+    messages: &[ChatMessage],
+    system_prompt: &str,
+) -> Result<String, String> {
+    match target.provider.as_str() {
+        "claude_cli" => {
+            stream_claude_cli(app, run_id, stage, &target.model, messages, system_prompt).await
+        }
+        "codex_cli" => {
+            stream_codex_cli(app, run_id, stage, &target.model, messages, system_prompt).await
+        }
+        "gemini_cli" => {
+            stream_gemini_cli(app, run_id, stage, &target.model, messages, system_prompt).await
+        }
+        "agy_cli" => {
+            stream_agy_cli(app, run_id, stage, &target.model, messages, system_prompt).await
+        }
+        "anthropic" => {
+            stream_anthropic(app, run_id, stage, &target.model, messages, system_prompt).await
+        }
+        "gemini" => stream_gemini(app, run_id, stage, &target.model, messages, system_prompt).await,
+        "openai" => stream_openai_compat(
+            app,
+            run_id,
+            stage,
+            "https://api.openai.com/v1/chat/completions",
+            keychain_get("openai").ok_or_else(|| "Falta API Key de OpenAI (ChatGPT) en IAs y Cuentas.".to_string())?,
+            &target.model,
+            messages,
+            system_prompt,
+        )
+        .await,
+        "local_openai" => {
+            let base = target
+                .endpoint
+                .as_deref()
+                .unwrap_or("http://127.0.0.1:1234")
+                .trim_end_matches('/');
+            let url = format!("{base}/v1/chat/completions");
+            stream_openai_compat(
+                app,
+                run_id,
+                stage,
+                &url,
+                "local-key".to_string(),
+                &target.model,
+                messages,
+                system_prompt,
+            )
+            .await
+        }
+        "ollama" => {
+            let base = target
+                .endpoint
+                .as_deref()
+                .unwrap_or("http://127.0.0.1:11434")
+                .trim_end_matches('/');
+            stream_ollama(app, run_id, stage, base, &target.model, messages, system_prompt).await
+        }
+        other => Err(format!("Proveedor de IA no soportado: {other}")),
+    }
+}
+
+fn build_cli_prompt(messages: &[ChatMessage], system_prompt: &str) -> String {
+    let user_prompt = messages
+        .iter()
+        .map(|m| format!("{}: {}", m.role, m.content))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    if system_prompt.trim().is_empty() {
+        user_prompt
+    } else {
+        format!("{system_prompt}\n\n---\n\n{user_prompt}")
+    }
+}
+
+async fn stream_cli_lines(
+    app: &AppHandle,
+    run_id: &str,
+    stage: &str,
+    mut cmd: tokio::process::Command,
+    label: &str,
+) -> Result<String, String> {
+    let mut child = cmd
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Error ejecutando {label}: {e}"))?;
+
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| format!("Sin stdout de {label}"))?;
+    let stderr = child.stderr.take();
+    let stderr_task = tokio::spawn(async move {
+        let mut buf = String::new();
+        if let Some(se) = stderr {
+            let mut lines = BufReader::new(se).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                buf.push_str(&line);
+                buf.push('\n');
+            }
+        }
+        buf
+    });
+
+    let mut lines = BufReader::new(stdout).lines();
+    let mut full = String::new();
+
+    while let Ok(Some(line)) = lines.next_line().await {
+        let chunk = format!("{line}\n");
+        full.push_str(&chunk);
+        emit_chunk(app, run_id, stage, &chunk, false, None);
+    }
+
+    let status = child.wait().await.map_err(|e| e.to_string())?;
+    let err_out = stderr_task.await.unwrap_or_default();
+    if !status.success() && full.trim().is_empty() {
+        let detail = err_out.trim();
+        return Err(if detail.is_empty() {
+            format!("{label} terminó con error.")
+        } else {
+            format!("{label}: {detail}")
+        });
+    }
+    Ok(full)
+}
+
+async fn stream_claude_cli(
+    app: &AppHandle,
+    run_id: &str,
+    stage: &str,
+    model: &str,
+    messages: &[ChatMessage],
+    system_prompt: &str,
+) -> Result<String, String> {
+    let bin = which_cli("claude")
+        .ok_or_else(|| "Inicia sesión con Claude en Cuentas e IAs para activar Claude.".to_string())?;
+    let combined = build_cli_prompt(messages, system_prompt);
+
+    let mut cmd = tokio::process::Command::new(bin);
+    cmd.args(["-p", &combined, "--output-format", "text"])
+        .env("PATH", enriched_path())
+        .env_remove("CLAUDECODE");
+    if !model.trim().is_empty() && model != "default" {
+        cmd.args(["--model", model]);
+    }
+    stream_cli_lines(app, run_id, stage, cmd, "Claude").await
+}
+
+async fn stream_codex_cli(
+    app: &AppHandle,
+    run_id: &str,
+    stage: &str,
+    model: &str,
+    messages: &[ChatMessage],
+    system_prompt: &str,
+) -> Result<String, String> {
+    let bin = which_cli("codex")
+        .ok_or_else(|| "Inicia sesión con ChatGPT en Cuentas e IAs para activar Codex/ChatGPT.".to_string())?;
+    let combined = build_cli_prompt(messages, system_prompt);
+
+    let mut cmd = tokio::process::Command::new(bin);
+    cmd.args(["exec", "--skip-git-repo-check"]);
+    if !model.trim().is_empty() && model != "default" {
+        cmd.args(["-m", model]);
+    }
+    cmd.arg(&combined).env("PATH", enriched_path());
+    stream_cli_lines(app, run_id, stage, cmd, "ChatGPT / Codex").await
+}
+
+async fn stream_gemini_cli(
+    app: &AppHandle,
+    run_id: &str,
+    stage: &str,
+    model: &str,
+    messages: &[ChatMessage],
+    system_prompt: &str,
+) -> Result<String, String> {
+    let bin = match which_cli("gemini") {
+        Some(p) => p,
+        None => ensure_npm_cli(app, "gemini", "@google/gemini-cli").await?,
+    };
+    let combined = build_cli_prompt(messages, system_prompt);
+
+    let mut cmd = tokio::process::Command::new(bin);
+    cmd.args(["-p", &combined]).env("PATH", enriched_path());
+    if !model.trim().is_empty() && model != "default" {
+        cmd.args(["-m", model]);
+    }
+    stream_cli_lines(app, run_id, stage, cmd, "Gemini").await
+}
+
+async fn stream_agy_cli(
+    app: &AppHandle,
+    run_id: &str,
+    stage: &str,
+    model: &str,
+    messages: &[ChatMessage],
+    system_prompt: &str,
+) -> Result<String, String> {
+    let bin = which_cli("agy").ok_or_else(|| {
+        "No se encontró el binario `agy` (~/.gemini/bin/agy) para ejecutar Carbon/Hydrogen/Neon."
+            .to_string()
+    })?;
+    let combined = build_cli_prompt(messages, system_prompt);
+    let resolved_model = if model.starts_with("gemini-4-") && model.ends_with("-flash") {
+        model.replacen("-flash", "-low", 1)
+    } else {
+        model.to_string()
+    };
+
+    let mut cmd = tokio::process::Command::new(bin);
+    cmd.args(["-p", &combined, "--output-format", "text", "--disable-slash-commands"])
+        .env("PATH", enriched_path());
+    if !resolved_model.trim().is_empty() && resolved_model != "default" {
+        cmd.args(["--model", &resolved_model]);
+    }
+    stream_cli_lines(app, run_id, stage, cmd, "Gemini / Antigravity").await
+}
+
+async fn stream_anthropic(
+    app: &AppHandle,
+    run_id: &str,
+    stage: &str,
+    model: &str,
+    messages: &[ChatMessage],
+    system_prompt: &str,
+) -> Result<String, String> {
+    let key = keychain_get("anthropic")
+        .ok_or_else(|| "Falta API Key de Anthropic (Claude) en IAs y Cuentas.".to_string())?;
+    let client = reqwest::Client::new();
+    let msgs: Vec<serde_json::Value> = messages
+        .iter()
+        .map(|m| serde_json::json!({ "role": m.role, "content": m.content }))
+        .collect();
+
+    let body = serde_json::json!({
+        "model": model,
+        "max_tokens": 4096,
+        "stream": true,
+        "system": system_prompt,
+        "messages": msgs,
+    });
+
+    let resp = client
+        .post("https://api.anthropic.com/v1/messages")
+        .header("x-api-key", key)
+        .header("anthropic-version", "2023-06-01")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("Error conectando con Anthropic: {e}"))?;
+
+    if !resp.status().is_success() {
+        let code = resp.status();
+        let err_body = resp.text().await.unwrap_or_default();
+        return Err(format!("Anthropic {code}: {err_body}"));
+    }
+
+    let mut full = String::new();
+    let mut stream = resp.bytes_stream();
+    let mut buf = String::new();
+
+    while let Some(chunk) = stream.next().await {
+        let bytes = chunk.map_err(|e| e.to_string())?;
+        buf.push_str(&String::from_utf8_lossy(&bytes));
+        while let Some(pos) = buf.find('\n') {
+            let line = buf[..pos].trim().to_string();
+            buf = buf[pos + 1..].to_string();
+            if let Some(data) = line.strip_prefix("data: ") {
+                if let Ok(val) = serde_json::from_str::<serde_json::Value>(data) {
+                    if let Some(delta) = val.pointer("/delta/text").and_then(|v| v.as_str()) {
+                        full.push_str(delta);
+                        emit_chunk(app, run_id, stage, delta, false, None);
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(full)
+}
+
+async fn stream_gemini(
+    app: &AppHandle,
+    run_id: &str,
+    stage: &str,
+    model: &str,
+    messages: &[ChatMessage],
+    system_prompt: &str,
+) -> Result<String, String> {
+    let api_key = keychain_get("gemini");
+    let oauth_token = keychain_get("google_oauth_token");
+    if api_key.is_none() && oauth_token.is_none() {
+        return Err("Conecta Google o ingresa una Gemini API Key en IAs y Cuentas.".to_string());
+    }
+
+    let contents: Vec<serde_json::Value> = messages
+        .iter()
+        .map(|m| {
+            let role = if m.role == "assistant" { "model" } else { "user" };
+            serde_json::json!({ "role": role, "parts": [{ "text": m.content }] })
+        })
+        .collect();
+
+    let body = serde_json::json!({
+        "system_instruction": { "parts": [{ "text": system_prompt }] },
+        "contents": contents,
+    });
+
+    let client = reqwest::Client::new();
+    let url = format!(
+        "https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse"
+    );
+
+    let mut req = client.post(&url).json(&body);
+    if let Some(ref k) = api_key {
+        req = req.header("x-goog-api-key", k);
+    } else if let Some(tok) = oauth_token {
+        req = req.bearer_auth(tok);
+    }
+
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("Error conectando con Gemini: {e}"))?;
+
+    if !resp.status().is_success() {
+        let code = resp.status();
+        let err_body = resp.text().await.unwrap_or_default();
+        return Err(format!("Gemini {code}: {err_body}"));
+    }
+
+    let mut full = String::new();
+    let mut stream = resp.bytes_stream();
+    let mut buf = String::new();
+
+    while let Some(chunk) = stream.next().await {
+        let bytes = chunk.map_err(|e| e.to_string())?;
+        buf.push_str(&String::from_utf8_lossy(&bytes));
+        while let Some(pos) = buf.find('\n') {
+            let line = buf[..pos].trim().to_string();
+            buf = buf[pos + 1..].to_string();
+            if let Some(data) = line.strip_prefix("data: ") {
+                if let Ok(val) = serde_json::from_str::<serde_json::Value>(data) {
+                    if let Some(delta) = val
+                        .pointer("/candidates/0/content/parts/0/text")
+                        .and_then(|v| v.as_str())
+                    {
+                        full.push_str(delta);
+                        emit_chunk(app, run_id, stage, delta, false, None);
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(full)
+}
+
+async fn stream_openai_compat(
+    app: &AppHandle,
+    run_id: &str,
+    stage: &str,
+    url: &str,
+    bearer: String,
+    model: &str,
+    messages: &[ChatMessage],
+    system_prompt: &str,
+) -> Result<String, String> {
+    let mut msgs = vec![serde_json::json!({ "role": "system", "content": system_prompt })];
+    for m in messages {
+        msgs.push(serde_json::json!({ "role": m.role, "content": m.content }));
+    }
+
+    let body = serde_json::json!({
+        "model": model,
+        "stream": true,
+        "messages": msgs,
+    });
+
+    let client = reqwest::Client::new();
+    let resp = client
+        .post(url)
+        .bearer_auth(bearer)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("Error conectando con modelo OpenAI-compatible: {e}"))?;
+
+    if !resp.status().is_success() {
+        let code = resp.status();
+        let err_body = resp.text().await.unwrap_or_default();
+        return Err(format!("OpenAI/Local {code}: {err_body}"));
+    }
+
+    let mut full = String::new();
+    let mut stream = resp.bytes_stream();
+    let mut buf = String::new();
+
+    while let Some(chunk) = stream.next().await {
+        let bytes = chunk.map_err(|e| e.to_string())?;
+        buf.push_str(&String::from_utf8_lossy(&bytes));
+        while let Some(pos) = buf.find('\n') {
+            let line = buf[..pos].trim().to_string();
+            buf = buf[pos + 1..].to_string();
+            if let Some(data) = line.strip_prefix("data: ") {
+                if data == "[DONE]" {
+                    continue;
+                }
+                if let Ok(val) = serde_json::from_str::<serde_json::Value>(data) {
+                    if let Some(delta) = val
+                        .pointer("/choices/0/delta/content")
+                        .and_then(|v| v.as_str())
+                    {
+                        full.push_str(delta);
+                        emit_chunk(app, run_id, stage, delta, false, None);
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(full)
+}
+
+async fn stream_ollama(
+    app: &AppHandle,
+    run_id: &str,
+    stage: &str,
+    base: &str,
+    model: &str,
+    messages: &[ChatMessage],
+    system_prompt: &str,
+) -> Result<String, String> {
+    let mut msgs = vec![serde_json::json!({ "role": "system", "content": system_prompt })];
+    for m in messages {
+        msgs.push(serde_json::json!({ "role": m.role, "content": m.content }));
+    }
+
+    let body = serde_json::json!({
+        "model": model,
+        "stream": true,
+        "messages": msgs,
+    });
+
+    let client = reqwest::Client::new();
+    let resp = client
+        .post(format!("{base}/api/chat"))
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("Error conectando con Ollama ({base}): {e}"))?;
+
+    if !resp.status().is_success() {
+        let code = resp.status();
+        let err_body = resp.text().await.unwrap_or_default();
+        return Err(format!("Ollama {code}: {err_body}"));
+    }
+
+    let mut full = String::new();
+    let mut stream = resp.bytes_stream();
+    let mut buf = String::new();
+
+    while let Some(chunk) = stream.next().await {
+        let bytes = chunk.map_err(|e| e.to_string())?;
+        buf.push_str(&String::from_utf8_lossy(&bytes));
+        while let Some(pos) = buf.find('\n') {
+            let line = buf[..pos].trim().to_string();
+            buf = buf[pos + 1..].to_string();
+            if line.is_empty() {
+                continue;
+            }
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&line) {
+                if let Some(delta) = val.pointer("/message/content").and_then(|v| v.as_str()) {
+                    full.push_str(delta);
+                    emit_chunk(app, run_id, stage, delta, false, None);
+                }
+            }
+        }
+    }
+
+    Ok(full)
+}
+
+pub fn extract_file_edits(text: &str) -> Vec<ProposedFileEdit> {
+    let mut edits = Vec::new();
+    let mut rest = text;
+    while let Some(start_tag) = rest.find("<<<FILE:") {
+        let after_tag = &rest[start_tag + 8..];
+        let Some(end_path) = after_tag.find(">>>") else {
+            break;
+        };
+        let path = after_tag[..end_path].trim().to_string();
+        let body_start = &after_tag[end_path + 3..];
+        let Some(end_block) = body_start.find("<<<END>>>") else {
+            break;
+        };
+        let content = body_start[..end_block]
+            .trim_start_matches(['\r', '\n'])
+            .to_string();
+        if !path.is_empty() {
+            edits.push(ProposedFileEdit { path, content });
+        }
+        rest = &body_start[end_block + 9..];
+    }
+    edits
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_extract_file_edits() {
+        let sample = r#"
+Aquí tienes el cambio:
+<<<FILE:src/main.rs>>>
+fn main() {
+    println!("OrchestaDex");
+}
+<<<END>>>
+"#;
+        let edits = extract_file_edits(sample);
+        assert_eq!(edits.len(), 1);
+        assert_eq!(edits[0].path, "src/main.rs");
+        assert!(edits[0].content.contains("OrchestaDex"));
+    }
+}

@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>OrchestaDex frente a Antigravity — Comparativa técnica y descarga</title>
+    <meta
+      name="description"
+      content="Comparativa honesta entre OrchestaDex (Rust + Tauri v2, multi-IA cloud y local/LAN) y Antigravity: ventajas, desventajas, arquitectura y licencia no comercial."
+    />
+    <link rel="icon" type="image/png" href="./assets/orchestadex-logo-static.png" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#contenido">Saltar al contenido principal</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand-link" href="#contenido">
+          <img
+            src="./assets/orchestadex-logo-static.png"
+            alt=""
+            width="28"
+            height="28"
+            class="brand-mark"
+          />
+          <span class="brand-text">Orchesta<span class="brand-accent">Dex</span></span>
+        </a>
+        <nav aria-label="Principal" class="main-nav">
+          <ul role="list">
+            <li><a href="#comparativa">Comparativa</a></li>
+            <li><a href="#ventajas-desventajas">Ventajas y desventajas</a></li>
+            <li><a href="#cuando-elegir">Cuándo elegir cada uno</a></li>
+            <li><a href="#licencia">Licencia</a></li>
+          </ul>
+        </nav>
+        <a
+          class="btn-outline"
+          href="https://github.com/b0tk/OrchestaDEX"
+          target="_blank"
+          rel="noopener noreferrer"
+          >GitHub</a
+        >
+      </div>
+    </header>
+
+    <main id="contenido" tabindex="-1">
+      <section class="hero">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <h1>Orquestación multi-IA en Rust frente a la experiencia Antigravity</h1>
+            <p class="hero-lead">
+              <strong>OrchestaDex</strong> adopta la claridad visual de Antigravity en una app nativa
+              <strong>Rust + Tauri v2</strong> para combinar Claude, ChatGPT, Gemini y modelos locales
+              Ollama/LAN en un mismo flujo. Aquí comparamos sin adornos dónde gana y dónde
+              Antigravity sigue siendo superior.
+            </p>
+            <div class="hero-actions">
+              <a
+                class="btn-primary"
+                href="https://github.com/b0tk/OrchestaDEX"
+                target="_blank"
+                rel="noopener noreferrer"
+                >Ver código en GitHub</a
+              >
+              <a class="btn-secondary" href="#comparativa">Explorar comparativa</a>
+            </div>
+            <div class="quick-cmd" aria-label="Comando rápido de compilación">
+              <code id="clone-cmd">git clone https://github.com/b0tk/OrchestaDEX.git</code>
+              <button id="btn-copy-clone" class="btn-copy" type="button">Copiar</button>
+            </div>
+          </div>
+
+          <div class="hero-visual">
+            <div class="orb-frame">
+              <picture>
+                <source
+                  srcset="./assets/orchestadex-logo-static.png"
+                  media="(prefers-reduced-motion: reduce)"
+                />
+                <img
+                  src="./assets/orchestadex-logo.gif"
+                  alt="Animación del logotipo tridimensional de OrchestaDex"
+                  width="360"
+                  height="360"
+                  class="hero-gif"
+                />
+              </picture>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="comparativa" class="section">
+        <div class="container">
+          <div class="section-head">
+            <h2>Matriz comparativa directa</h2>
+            <p class="section-desc">
+              Filtra por área para evaluar arquitectura, privacidad, flujo de trabajo y dependencias reales.
+            </p>
+          </div>
+
+          <div class="filter-bar" role="group" aria-label="Filtrar criterios de comparación">
+            <button class="filter-btn" data-filter="all" aria-pressed="true" type="button">
+              Todas (9)
+            </button>
+            <button class="filter-btn" data-filter="modelos" aria-pressed="false" type="button">
+              Modelos y privacidad
+            </button>
+            <button class="filter-btn" data-filter="flujo" aria-pressed="false" type="button">
+              Interfaz y flujo
+            </button>
+            <button class="filter-btn" data-filter="ecosistema" aria-pressed="false" type="button">
+              Ecosistema y control
+            </button>
+          </div>
+
+          <p id="filter-status" class="sr-status" aria-live="polite">
+            Mostrando 9 criterios de comparación.
+          </p>
+
+          <div
+            tabindex="0"
+            role="region"
+            aria-labelledby="comparativa-caption"
+            class="table-wrapper"
+          >
+            <table class="comp-table">
+              <caption id="comparativa-caption">
+                Comparación técnica y funcional entre OrchestaDex y Antigravity
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Criterio</th>
+                  <th scope="col">OrchestaDex</th>
+                  <th scope="col">Antigravity</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr data-cat="flujo">
+                  <th scope="row">Motor y consumo de recursos</th>
+                  <td>
+                    Binario nativo en <strong>Rust + Tauri v2</strong> (~19 MB en macOS) usando el WebView del sistema.
+                  </td>
+                  <td>
+                    Entorno agéntico completo con runtime propio, gestión de múltiples procesos y navegador integrado.
+                  </td>
+                </tr>
+                <tr data-cat="modelos">
+                  <th scope="row">Modelos y proveedores</th>
+                  <td>
+                    <strong>Multi-IA en un solo pipeline:</strong> mezcla Claude, ChatGPT, Gemini y modelos locales por rol (Planner, Executor, Reviewer).
+                  </td>
+                  <td>
+                    Ecosistema centrado en los modelos propios y gestionados de Antigravity (Carbon, Hydrogen, Neon y familia Gemini).
+                  </td>
+                </tr>
+                <tr data-cat="modelos">
+                  <th scope="row">Privacidad y trabajo local / LAN</th>
+                  <td>
+                    Auto-descubrimiento nativo de <strong>Ollama, LM Studio, vLLM y llama.cpp</strong> en localhost o red LAN, más <strong>SSH directo</strong>.
+                  </td>
+                  <td>
+                    Pensado para operar conectado a servicios en la nube de Google.
+                  </td>
+                </tr>
+                <tr data-cat="flujo">
+                  <th scope="row">Autonomía agéntica con herramientas</th>
+                  <td>
+                    Orquestación guiada en 3 etapas con bloques <code>&lt;&lt;&lt;FILE&gt;&gt;&gt;</code> y terminal PTY bajo control del usuario.
+                  </td>
+                  <td>
+                    <strong>Ventaja clara para Antigravity:</strong> ejecución autónoma profunda de herramientas, subagentes, navegador y MCP nativo.
+                  </td>
+                </tr>
+                <tr data-cat="ecosistema">
+                  <th scope="row">Inicio de sesión y dependencias</th>
+                  <td>
+                    Login por navegador mediante CLIs oficiales: requiere <strong>Node.js</strong> (y <code>gh</code>/<code>brew</code> o PAT para GitHub).
+                  </td>
+                  <td>
+                    <strong>Ventaja clara para Antigravity:</strong> autenticación integrada de fábrica sin instalar herramientas externas.
+                  </td>
+                </tr>
+                <tr data-cat="ecosistema">
+                  <th scope="row">Código abierto y personalización</th>
+                  <td>
+                    Código fuente auditable y modificable para uso no comercial, con <strong>Gentle Skills</strong> nativas y reglas por proyecto.
+                  </td>
+                  <td>
+                    Software cerrado administrado por su fabricante.
+                  </td>
+                </tr>
+                <tr data-cat="flujo">
+                  <th scope="row">Historial y migración</th>
+                  <td>
+                    Historial local en JSON (<code>~/.orchestadex/conversations/</code>) por proyecto + importador directo desde Claude Code y Antigravity.
+                  </td>
+                  <td>
+                    Historial y artefactos nativos integrados dentro de su propio workspace de Antigravity.
+                  </td>
+                </tr>
+                <tr data-cat="flujo">
+                  <th scope="row">Interfaz y edición de código</th>
+                  <td>
+                    Diseño limpio centrado en el chat; abre <strong>CodeMirror 6</strong> a la derecha solo cuando la respuesta genera archivos o extensiones.
+                  </td>
+                  <td>
+                    Entorno completo con visor de artefactos, diffs integrados y paneles de agente dedicados.
+                  </td>
+                </tr>
+                <tr data-cat="ecosistema">
+                  <th scope="row">Distribución y firma macOS</th>
+                  <td>
+                    Compilación comunitaria compatible desde macOS 11.3+ con firma ad-hoc (requiere clic derecho → Abrir la primera vez).
+                  </td>
+                  <td>
+                    Instalador oficial firmado, notarizado y con actualizaciones automáticas corporativas.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="ventajas-desventajas" class="section section-alt">
+        <div class="container pros-cons-grid">
+          <article class="panel panel--pros">
+            <h2>Ventajas de OrchestaDex</h2>
+            <p class="panel-intro">
+              Pensado para quienes quieren la ergonomía visual de Antigravity sin depender de un solo proveedor.
+            </p>
+            <ul class="clean-list">
+              <li>
+                <strong>Orquestación multi-proveedor real:</strong> planifica con Gemini Neon, ejecuta con Claude Sonnet y audita con un modelo local en Ollama en el mismo hilo.
+              </li>
+              <li>
+                <strong>Privacidad y red LAN sin fricción:</strong> detecta servidores Ollama y compatibles con OpenAI en tu máquina o servidores de tu red local.
+              </li>
+              <li>
+                <strong>Ligero y multiplataforma en Rust:</strong> bajo consumo de RAM en macOS (11.3+), Windows y Linux, con terminal PTY y SSH integrados.
+              </li>
+              <li>
+                <strong>Historial portable y transparente:</strong> conversaciones guardadas en JSON legible por proyecto, además de migración desde Claude y Antigravity.
+              </li>
+              <li>
+                <strong>Personalizable sin lock-in:</strong> Gentle Skills nativas, presets por proyecto y código modificable para uso no comercial.
+              </li>
+            </ul>
+          </article>
+
+          <article class="panel panel--cons">
+            <h2>Desventajas frente a Antigravity</h2>
+            <p class="panel-intro">
+              Transparencia técnica sobre lo que Antigravity hace mejor hoy.
+            </p>
+            <ul class="clean-list">
+              <li>
+                <strong>Sin loop agéntico autónomo completo:</strong> Antigravity puede navegar la web, ejecutar múltiples herramientas en cadena, lanzar subagentes y verificar en navegador; OrchestaDex se enfoca en orquestación de código y asistencia controlada.
+              </li>
+              <li>
+                <strong>Dependencias externas para login:</strong> para usar sesión de navegador en Claude, ChatGPT o Gemini necesita Node.js instalado en el sistema; para Carbon/Hydrogen/Neon requiere tener <code>agy</code> CLI disponible.
+              </li>
+              <li>
+                <strong>Sin firma notarizada oficial ni auto-updater:</strong> al ser un proyecto comunitario, en macOS requiere autorización inicial en Gatekeeper si no se compila con certificado propio de Apple Developer.
+              </li>
+              <li>
+                <strong>Menor integración MCP profunda:</strong> no replica el ecosistema completo de plugins MCP gestionados ni el sandboxing de navegador de Antigravity.
+              </li>
+            </ul>
+          </article>
+        </div>
+      </section>
+
+      <section id="cuando-elegir" class="section">
+        <div class="container">
+          <div class="section-head">
+            <h2>Cuándo elegir cada herramienta</h2>
+          </div>
+          <div class="choice-grid">
+            <div class="choice-block">
+              <h3>Elige OrchestaDex si…</h3>
+              <ul class="clean-list">
+                <li>Quieres combinar <strong>Claude, ChatGPT, Gemini y Ollama/LAN</strong> en un solo flujo de trabajo.</li>
+                <li>Trabajas con servidores por <strong>SSH</strong> o modelos privados en tu red local.</li>
+                <li>Prefieres una app liviana en <strong>Rust</strong> donde puedas inspeccionar y modificar el código.</li>
+              </ul>
+            </div>
+            <div class="choice-block">
+              <h3>Elige Antigravity si…</h3>
+              <ul class="clean-list">
+                <li>Necesitas un <strong>agente autónomo</strong> que opere navegador, terminal, archivos y subagentes por su cuenta.</li>
+                <li>Buscas una experiencia lista al instante sin instalar Node.js ni CLIs adicionales.</li>
+                <li>Requieres soporte corporativo, firma notarizada oficial y actualizaciones automáticas.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="licencia" class="section section-alt">
+        <div class="container license-box">
+          <div>
+            <h2>Licencia No Comercial y Atribución</h2>
+            <p>
+              <strong>OrchestaDex</strong> se publica bajo la
+              <strong>OrchestaDex Non-Commercial Attribution License 1.0</strong>. Puedes descargarlo,
+              estudiarlo, editarlo y crear forks para uso personal, educativo o de investigación.
+            </p>
+          </div>
+          <ul class="clean-list">
+            <li><strong>Prohibido comercializar:</strong> no está permitida su venta, alquiler, SaaS pago ni monetización sin permiso escrito del autor.</li>
+            <li><strong>Nombre obligatorio:</strong> cualquier modificación o derivado debe conservar el nombre <strong>OrchestaDex</strong>.</li>
+            <li>
+              <strong>Mención al proyecto original:</strong> debe incluir el archivo <code>LICENSE</code> y crédito visible con enlace a
+              <a href="https://github.com/b0tk/OrchestaDEX" target="_blank" rel="noopener noreferrer">github.com/b0tk/OrchestaDEX</a>.
+            </li>
+          </ul>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <p>
+          <strong>OrchestaDex</strong> · Proyecto original por Claudio Perez (<code>b0tk</code>) · Uso estrictamente no comercial.
+        </p>
+        <p>
+          <a href="https://github.com/b0tk/OrchestaDEX" target="_blank" rel="noopener noreferrer">Repositorio en GitHub</a>
+          ·
+          <a href="https://github.com/b0tk/OrchestaDEX/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Licencia</a>
+        </p>
+      </div>
+    </footer>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>

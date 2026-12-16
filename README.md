@@ -1,0 +1,121 @@
+<div align="center">
+  <img src="./docs/assets/orchestadex-logo.gif" alt="OrchestaDex Logo Animado" width="210" />
+  <h1>OrchestaDex</h1>
+  <p><strong>Orquestador Multi-IA nativo en Rust + Tauri v2 con interfaz inspirada en Antigravity, soporte multi-proveedor, modelos locales LAN y apertura de código bajo demanda.</strong></p>
+  <p>
+    <a href="https://b0tk.github.io/OrchestaDEX/">Sitio Web y Comparativa vs Antigravity</a> ·
+    <a href="#arquitectura">Arquitectura</a> ·
+    <a href="#instalación-y-compilación">Compilación</a> ·
+    <a href="#licencia-y-atribución">Licencia No Comercial</a>
+  </p>
+</div>
+
+---
+
+## Qué es OrchestaDex
+
+**OrchestaDex** es una aplicación de escritorio multiplataforma (**macOS 11.3+, Windows y Linux**) construida con **Rust + Tauri v2** y frontend web ligero (`CodeMirror 6` + `xterm.js`), diseñada para orquestar múltiples IAs (cloud y locales) desde una interfaz limpia estilo Antigravity, manteniendo un consumo de memoria mínimo y sin bloquear al usuario en un único proveedor.
+
+> **Página web del proyecto:** [b0tk.github.io/OrchestaDEX](https://b0tk.github.io/OrchestaDEX/) — análisis detallado de **ventajas y desventajas frente a Antigravity**.
+
+---
+
+## Características principales
+
+- **Interfaz Antigravity-first + Editor bajo demanda:**
+  - Arranque centrado en la conversación y pasos del orquestador (`Planner → Executor → Reviewer`), con compositor flotante, Markdown rico (tablas, alertas estilo GitHub, encabezados y bloques copiables) y animaciones fluidas.
+  - El cajón derecho (**CodeMirror 6**, **Terminal PTY** y **Logs**) permanece oculto por defecto y **se abre automáticamente** cuando una respuesta entrega archivos (`<<<FILE:ruta.ext>>>`) o código con extensión.
+- **Orquestador Multi-IA:**
+  - Combina modelos distintos por rol (`Planner`, `Executor`, `Reviewer`) con presets listos (`Neon + Claude`, `Full Neon`, `Híbrido Local`) o selección manual por proyecto.
+- **Inicio de sesión por navegador (sin exigir API keys):**
+  - Autenticación por navegador para **Claude**, **ChatGPT**, **Google / Gemini** y **GitHub** (con detección de Node.js/CLIs y modal de respaldo con URL/código copiable).
+  - API keys opcionales almacenadas de forma segura en **macOS Keychain** (o archivo con permisos `0600` en Linux/Windows).
+- **Modelos Locales y Red LAN:**
+  - Auto-descubrimiento de **Ollama** (`:11434`) y servidores compatibles con **OpenAI** (LM Studio `:1234`, llama.cpp `:8080`, vLLM `:8000`) en localhost, hosts LAN configurados o IPs de `~/.ssh/config`.
+- **Historial persistente y Migración:**
+  - Guarda automáticamente cada conversación en `~/.orchestadex/conversations/<id>.json` agrupada por **Este proyecto** y **Recientes**, con memoria multi-turno y renombrado/eliminación.
+  - Escanea e importa conversaciones, proyectos y contexto desde **Claude Code** (`~/.claude`) y **Antigravity** (`~/.gemini/antigravity`), o exporta paquetes portátiles `.json` / `.md`.
+- **Gentle Skills nativas & Skills por proyecto:**
+  - Configuración nativa de persona, modo ODD/Inline, TDD, Evidence Budget y 4 Review Lenses, más búsqueda e instalación de `SKILL.md` desde GitHub.
+- **SSH Remotos & Terminal PTY nativa:**
+  - Lectura de `~/.ssh/config`, explorador remoto y terminal `portable-pty` + `xterm.js` local o SSH.
+
+---
+
+## Ventajas y Desventajas frente a Antigravity
+
+| Criterio | OrchestaDex | Antigravity |
+|---|---|---|
+| **Base y peso** | Nativo en **Rust + Tauri v2** (~19 MB `.app` en macOS) | Entorno completo con runtime agéntico y navegador integrado |
+| **Multi-IA y mezcla Cloud + Local** | **Sí**: mezcla Claude, ChatGPT, Gemini y Ollama/LAN en un mismo pipeline | Centrado en su propio ecosistema y modelos gestionados |
+| **Privacidad / LAN / Ollama** | **Nativo**: auto-descubrimiento en red local y SSH directo | Orientado principalmente a servicios en la nube |
+| **Autonomía agéntica y herramientas** | Orquestador de texto/código + aplicación manual o guiada | **Superior**: agente autónomo con subagentes, navegador y MCP nativo |
+| **Onboarding de login** | Requiere **Node.js** (y `gh`/`brew` para GitHub CLI, o PAT) | Integrado de fábrica sin CLIs externos |
+| **Código fuente y personalización** | **Abierto y modificable** (uso no comercial con atribución) | Software cerrado |
+
+---
+
+## Arquitectura
+
+```text
+OrchestaDex/
+├── docs/                  # Sitio web estático (comparativa vs Antigravity, GitHub Pages)
+├── scripts/
+│   ├── build-ui.mjs       # Bundler esbuild (CodeMirror 6, xterm.js, orchestrator-core)
+│   └── orchestrator-core.test.mjs
+├── src-tauri/src/
+│   ├── lib.rs             # Registro de comandos Tauri v2 y manejo de ventanas
+│   ├── ai.rs              # Streaming multi-proveedor y pipeline Planner→Executor→Reviewer
+│   ├── auth.rs            # Login por navegador, streaming de URLs OAuth y Keychain
+│   ├── conversations.rs   # Persistencia local de historial por proyecto
+│   ├── discovery.rs       # Auto-descubrimiento Ollama / LAN / CLIs
+│   ├── gentle.rs          # Parametrización nativa de Gentle Skills
+│   ├── migration.rs       # Migración/exportación desde Claude y Antigravity
+│   ├── project_config.rs  # Configuración y skills por proyecto
+│   ├── skills_plugins.rs  # Buscador e instalador de skills/plugins desde GitHub
+│   ├── ssh.rs             # Explorador y ejecución SSH nativa
+│   ├── terminal.rs        # PTY multiplataforma (portable-pty)
+│   └── workspace.rs       # Archivos locales, Git status/diff/commit y búsqueda
+└── ui/                    # Interfaz HTML/CSS/JS estilo Antigravity
+```
+
+---
+
+## Instalación y compilación
+
+### Requisitos
+- **Node.js 20+** (`npm`)
+- **Rust** (`cargo` / `rustc` estable)
+- En Linux (Ubuntu/Debian): `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`
+
+### Comandos de desarrollo, tests y build
+
+```bash
+# 1. Instalar dependencias JS
+npm install
+
+# 2. Ejecutar tests unitarios JS (18 tests)
+node --test scripts/orchestrator-core.test.mjs
+
+# 3. Ejecutar tests unitarios Rust (21 tests)
+cd src-tauri && cargo test && cd ..
+
+# 4. Modo desarrollo
+npm run dev
+
+# 5. Compilar bundle de producción (.app/.dmg en macOS, .exe/.msi en Windows, .deb/.AppImage en Linux)
+npm run build
+```
+
+> **Nota para macOS (builds sin certificado Apple Developer):** los paquetes compilados localmente usan firma ad-hoc (`codesign --force --deep --sign -`). Al abrirlo en otro Mac, haz **clic derecho → Abrir** la primera vez para autorizarlo en Gatekeeper. En Macs Apple Silicon requiere **Rosetta 2** si se compila como binario `x86_64`.
+
+---
+
+## Licencia y Atribución
+
+Este proyecto se distribuye bajo la **[OrchestaDex Non-Commercial Attribution License 1.0](./LICENSE)**.
+
+- **Permitido:** usar, estudiar, modificar, editar, hacer fork y compartir versiones modificadas o sin modificar para **fines estrictamente no comerciales** (uso personal, educativo, investigación o comunidad sin fines de lucro).
+- **Prohibido:** cualquier uso comercial, venta, suscripción, SaaS pago, rebranding propietario o monetización sin autorización previa por escrito del autor original.
+- **Obligatorio:** conservar el nombre original **OrchestaDex**, mantener intacto el archivo `LICENSE` y dar crédito visible con enlace al repositorio original:
+  **`https://github.com/b0tk/OrchestaDEX`**

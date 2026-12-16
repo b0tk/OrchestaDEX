@@ -1,0 +1,61 @@
+OrchestaDex Non-Commercial Attribution License 1.0
+(Based on PolyForm Noncommercial License 1.0.0 with Mandatory Project Name & Attribution Preservation)
+
+Copyright (c) 2026 Claudio Perez (b0tk / NovuVitae)
+Original Repository: https://github.com/b0tk/OrchestaDEX
+
+================================================================================
+1. ACCEPTANCE
+================================================================================
+By using, copying, modifying, editing, or distributing this software and its
+associated documentation files (the "Software"), you agree to the terms of this
+License. If you do not agree, you may not use, copy, modify, or distribute the
+Software.
+
+================================================================================
+2. NON-COMMERCIAL COPYRIGHT GRANT
+================================================================================
+Subject to the conditions below, the licensor grants you a worldwide,
+royalty-free, non-exclusive license to:
+  (a) use and run the Software;
+  (b) inspect, modify, edit, adapt, and create derivative works of the Software;
+  (c) copy and distribute unmodified or modified versions of the Software,
+
+STRICTLY FOR NON-COMMERCIAL PURPOSES (personal use, education, academic
+research, experimentation, or non-profit community collaboration).
+
+================================================================================
+3. PROHIBITION OF COMMERCIAL USE
+================================================================================
+You may NOT use, distribute, host, sublicense, sell, rent, or offer the Software
+or any derivative work for any Commercial Purpose without prior written
+permission from the original author (Claudio Perez / b0tk).
+
+A "Commercial Purpose" includes, without limitation:
+  - selling, licensing, or charging fees for the Software or derivative works;
+  - bundling or distributing the Software as part of a paid product, paid SaaS,
+    paid IDE, or paid service;
+  - monetizing forks, rebranded builds, or hosted instances directly or
+    indirectly.
+
+================================================================================
+4. MANDATORY PRESERVATION OF PROJECT NAME & ATTRIBUTION
+================================================================================
+Every copy, fork, modification, build, or derivative work of the Software MUST:
+  1. Preserve the original project name "OrchestaDex" in the application title,
+     repository/project metadata, and primary documentation;
+  2. Retain this LICENSE file and the original copyright notice intact;
+  3. Clearly credit the original project and author with a visible mention and
+     link to the original repository:
+     "Based on OrchestaDex by Claudio Perez (b0tk) — https://github.com/b0tk/OrchestaDEX".
+
+================================================================================
+5. NO WARRANTY & LIMITATION OF LIABILITY
+================================================================================
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM,
+OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

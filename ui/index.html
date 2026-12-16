@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OrchestaDex</title>
+    <link rel="stylesheet" href="./dist/xterm.css" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app">
+      <!-- Top Antigravity Minimal Header (40px) -->
+      <header class="header header--ag" data-tauri-drag-region>
+        <div class="header-left" data-tauri-drag-region>
+          <div class="traffic-spacer" data-tauri-drag-region></div>
+          <button id="btn-toggle-left" class="icon-btn" type="button" aria-pressed="true" title="Mostrar/ocultar barra lateral (⌘B)">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><line x1="5.5" y1="2.5" x2="5.5" y2="13.5"/></svg>
+          </button>
+          <img class="brand-logo logo-live" src="./assets/logo-live.gif" alt="OrchestaDex" />
+          <span id="header-title" class="brand-name" data-tauri-drag-region><span class="brand-nv">Orchesta</span><span class="brand-codex">Dex</span></span>
+          <button id="workspace-pill" class="chip chip--muted chip-btn" type="button" title="Abrir o cambiar proyecto">Sin proyecto</button>
+          <span id="ssh-pill" class="chip chip--ssh hidden">SSH</span>
+        </div>
+
+        <div class="header-right">
+          <button id="btn-new-chat" class="btn-chip" type="button" title="Nueva conversación">+ Nueva</button>
+          <button id="btn-header-accounts" class="btn-chip" type="button" title="Cuentas e IAs">Iniciar sesión</button>
+          <button id="btn-command-center" class="icon-btn" type="button" title="Buscar archivos o comandos (⌘P)">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>
+          </button>
+          <button id="btn-rescan-ai" class="icon-btn" type="button" title="Escanear IAs y modelos">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.65"/><polyline points="13.5 2.5 13.5 5.5 10.5 5.5"/></svg>
+          </button>
+          <span class="header-sep" aria-hidden="true"></span>
+          <div class="panel-toggles" role="group" aria-label="Paneles auxiliares">
+            <button id="btn-toggle-term" class="icon-btn" type="button" aria-pressed="false" title="Terminal PTY (⌘J)">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="m5 6.5 2.2 2L5 10.5M8.5 10.5h3"/></svg>
+            </button>
+            <button id="btn-toggle-right" class="icon-btn" type="button" aria-pressed="false" title="Vista de Código / Terminal / Logs (⌘\)">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><line x1="10.5" y1="2.5" x2="10.5" y2="13.5"/></svg>
+            </button>
+          </div>
+          <div id="win-controls" class="win-controls">
+            <button class="win-btn" data-win-act="min" type="button" title="Minimizar">—</button>
+            <button class="win-btn" data-win-act="max" type="button" title="Maximizar">□</button>
+            <button class="win-btn win-btn--close" data-win-act="close" type="button" title="Cerrar">✕</button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Antigravity Workspace -->
+      <div class="ag-shell">
+        <!-- Left Collapsible Sidebar -->
+        <aside id="panel-left" class="panel panel-left">
+          <div class="side-top-action">
+            <button id="btn-side-new" class="btn-primary-sm btn-full" type="button">+ Nueva conversación</button>
+          </div>
+          <div id="left-body" class="panel-scroll"></div>
+          <nav class="side-dock" aria-label="Herramientas">
+            <button class="dock-btn active" data-side="home" type="button" title="Conversaciones y Proyecto">Chats</button>
+            <button class="dock-btn" data-side="gentle" type="button" title="Gentle Skills Nativas">Gentle</button>
+            <button class="dock-btn" data-side="migrate" type="button" title="Migrar / Exportar Claude y Antigravity">Migrar</button>
+            <button class="dock-btn" data-side="git_ssh" type="button" title="Git y SSH Remotos">Git/SSH</button>
+            <button class="dock-btn" data-side="skills" type="button" title="Skills y Plugins">Skills</button>
+            <button class="dock-btn" data-side="accounts" type="button" title="Cuentas y Modelos">Cuentas</button>
+          </nav>
+        </aside>
+
+        <div id="splitter-left" class="splitter" data-split="left" title="Arrastrar para redimensionar"></div>
+
+        <!-- Center Antigravity Conversation & Multi-AI Orchestrator Canvas -->
+        <main id="panel-center" class="panel-center ag-main">
+          <div id="chat-messages" class="chat-messages"></div>
+
+          <div class="composer-wrap">
+            <div class="composer-pill glass">
+              <div id="orch-bar" class="orch-bar orch-bar--inline hidden">
+                <div class="orch-presets">
+                  <span class="muted-xs">Pipeline:</span>
+                  <button class="preset-pill" data-orch-preset="neon-claude" type="button">Neon + Claude</button>
+                  <button class="preset-pill" data-orch-preset="full-neon" type="button">Full Neon</button>
+                  <button class="preset-pill" data-orch-preset="hybrid-local" type="button">Híbrido Local</button>
+                  <span id="orch-project-badge" class="chip chip--muted">Global</span>
+                </div>
+                <div class="orch-fields">
+                  <div class="orch-field">
+                    <span>Plan</span>
+                    <select id="select-planner" class="model-select model-select--sm"></select>
+                  </div>
+                  <div class="orch-field">
+                    <span>Exec</span>
+                    <select id="select-executor" class="model-select model-select--sm"></select>
+                  </div>
+                  <div class="orch-field">
+                    <span>Review</span>
+                    <select id="select-reviewer" class="model-select model-select--sm"></select>
+                  </div>
+                </div>
+              </div>
+
+              <textarea
+                id="chat-input"
+                class="ag-input composer-textarea"
+                rows="1"
+                placeholder="Escribe lo que quieres construir, preguntar u orquestar… (Enter envía · Shift+Enter salto)"
+              ></textarea>
+
+              <div class="composer-bar">
+                <div class="composer-pills">
+                  <div class="seg-group">
+                    <button id="mode-orch" class="seg-btn active" type="button">Orquestador</button>
+                    <button id="mode-chat" class="seg-btn" type="button">Chat</button>
+                  </div>
+                  <select id="select-orch-preset" class="model-select" title="Preset de Orquestador">
+                    <option value="neon-claude">Neon + Claude</option>
+                    <option value="full-neon">Full Neon</option>
+                    <option value="hybrid-local">Híbrido Local</option>
+                  </select>
+                  <select id="select-chat-model" class="model-select hidden" title="Modelo principal"></select>
+                  <button id="btn-orch-tune" class="btn-xs" type="button" title="Ajustar modelos Plan / Exec / Review">⚙</button>
+                  <button id="ctx-gentle-pill" class="chip chip--ssh chip-btn" type="button" title="Configurar Gentle Skills">Gentle · ON</button>
+                  <span id="ctx-skills-count" class="chip chip--muted">0 skills</span>
+                  <label class="ctx-toggle" title="Incluir archivo abierto">
+                    <input id="ctx-active-file" type="checkbox" checked />
+                    <span>Archivo</span>
+                  </label>
+                  <label class="ctx-toggle" title="Incluir estructura del proyecto o SSH">
+                    <input id="ctx-tree" type="checkbox" checked />
+                    <span>Proyecto</span>
+                  </label>
+                </div>
+
+                <div class="row-gap">
+                  <span id="chat-status-hint" class="muted-xs"></span>
+                  <button id="btn-ai-stop" class="send-circle-btn send-circle-btn--stop hidden" type="button" title="Detener">■</button>
+                  <button id="btn-ai-send" class="send-circle-btn" type="button" title="Enviar (Enter)">↑</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+
+        <div id="splitter-right" class="splitter hidden" data-split="right" title="Arrastrar para redimensionar"></div>
+
+        <!-- Right On-Demand Code / Extension Preview, Terminal & Logs Drawer (Hidden by Default) -->
+        <aside id="panel-right" class="panel panel-right hidden">
+          <div class="panel-head panel-head--right">
+            <div class="seg-group">
+              <button id="right-tab-editor" class="seg-btn active" type="button">Código / Vista</button>
+              <button id="right-tab-term" class="seg-btn" type="button">Terminal</button>
+              <button id="right-tab-logs" class="seg-btn" type="button">Logs</button>
+            </div>
+            <button id="btn-close-right" class="icon-btn" type="button" title="Cerrar panel (⌘\)">✕</button>
+          </div>
+
+          <!-- Code / Extension Preview & Editor Pane -->
+          <div id="stage-editor" class="stage-pane">
+            <div class="pane-toolbar">
+              <div id="editor-tabs" class="editor-tabs"></div>
+              <div class="row-gap">
+                <button id="btn-apply-snippet" class="btn-xs hidden" type="button" title="Guardar este código en el proyecto">Aplicar</button>
+                <button id="btn-editor-save" class="btn-xs" type="button" title="Guardar archivo (⌘S)">Guardar</button>
+              </div>
+            </div>
+            <div id="editor-breadcrumb" class="editor-breadcrumb hidden"></div>
+            <div class="editor-stage">
+              <div id="editor-empty" class="editor-empty">
+                <div class="logo-orb logo-orb--sm">
+                  <img class="empty-logo logo-live" src="./assets/logo-live.gif" alt="OrchestaDex" />
+                </div>
+                <h3>Vista de archivos y extensiones</h3>
+                <p>Se abre automáticamente cuando una respuesta genera código o cuando eliges un archivo del proyecto.</p>
+              </div>
+              <div id="cm-host" class="cm-host hidden"></div>
+            </div>
+          </div>
+
+          <!-- Terminal PTY Pane -->
+          <div id="stage-terminal" class="stage-pane hidden">
+            <div class="pane-toolbar">
+              <span id="term-label" class="mono-xs">shell local</span>
+              <button id="btn-term-restart" class="btn-xs" type="button">Reiniciar</button>
+            </div>
+            <div id="xterm-host" class="xterm-host"></div>
+          </div>
+
+          <!-- Orchestrator & SSH Logs Pane -->
+          <div id="stage-logs" class="stage-pane hidden">
+            <div class="pane-toolbar">
+              <span class="mono-xs">Logs del Orquestador, SSH y LAN</span>
+              <button id="btn-clear-logs" class="btn-xs" type="button">Limpiar</button>
+            </div>
+            <div id="logs-list" class="logs-list"></div>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <!-- Command Palette / Quick Open Modal (⌘P) -->
+    <div id="palette-backdrop" class="modal-backdrop hidden" aria-hidden="true">
+      <div class="palette glass" role="dialog" aria-modal="true">
+        <input id="palette-input" class="palette-input" type="text" placeholder="Buscar archivos del proyecto o escribe > para comandos…" />
+        <div id="palette-list" class="palette-list"></div>
+      </div>
+    </div>
+
+    <!-- Modal Root -->
+    <div id="modal-backdrop" class="modal-backdrop hidden" aria-hidden="true">
+      <div id="modal-dialog" class="modal glass" role="dialog" aria-modal="true"></div>
+    </div>
+
+    <!-- Toast Root -->
+    <div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+    <script src="./dist/vendor.bundle.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>
