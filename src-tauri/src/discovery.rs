@@ -116,6 +116,10 @@ pub fn build_async_cli_command(bin: &str, args: &[&str]) -> tokio::process::Comm
 
 pub fn enriched_path() -> String {
     let mut dirs_vec: Vec<PathBuf> = Vec::new();
+    // Node administrado primero: gemini y demás CLI (#!/usr/bin/env node) lo usan.
+    if let Some(n) = crate::node_runtime::managed_node_bin_dir() {
+        dirs_vec.push(n);
+    }
     if let Some(t) = tools_dir() {
         dirs_vec.push(t.join("node_modules").join(".bin"));
     }
