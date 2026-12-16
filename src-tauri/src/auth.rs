@@ -263,6 +263,15 @@ pub fn decode_jwt_claims(token: &str) -> Option<serde_json::Value> {
     serde_json::from_slice::<serde_json::Value>(&bytes).ok()
 }
 
+/// Errores TLS típicos de un reloj del sistema mal configurado.
+pub fn clock_error_hint(stderr: &str) -> Option<&'static str> {
+    let up = stderr.to_ascii_uppercase();
+    (up.contains("CERT_NOT_YET_VALID") || up.contains("CERT_HAS_EXPIRED")).then_some(
+        "la fecha y hora de este equipo están mal, por eso los certificados HTTPS fallan. \
+Activa 'Ajustar fecha y hora automáticamente' en Configuración del Sistema y vuelve a intentarlo.",
+    )
+}
+
 pub fn parse_node_major(raw: &str) -> Option<u32> {
     let clean = raw.trim().trim_start_matches(['v', 'V']);
     let major_str = clean.split('.').next()?.trim();
@@ -353,6 +362,9 @@ pub async fn ensure_npm_cli(app: &AppHandle, bin: &str, pkg: &str) -> Result<Str
 
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        if let Some(hint) = clock_error_hint(&stderr) {
+            return Err(format!("No se pudo instalar {pkg}: {hint}"));
+        }
         return Err(format!("No se pudo instalar {pkg}: {stderr}"));
     }
 
@@ -1536,6 +1548,12 @@ mod tests {
         );
         assert_eq!(auto_answer_for("\x1b[1mPress Enter to continue\x1b[0m"), Some("\r"));
         assert_eq!(auto_answer_for("Paste code here if prompted > "), None);
+    }
+
+    #[test]
+    fn test_clock_error_hint() {
+        assert!(clock_error_hint("npm error code CERT_NOT_YET_VALID").is_some());
+        assert!(clock_error_hint("npm error code E404").is_none());
     }
 
     #[test]
