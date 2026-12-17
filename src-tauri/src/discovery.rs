@@ -148,11 +148,15 @@ pub fn enriched_path() -> String {
             }
             if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
                 let la = PathBuf::from(local_app);
+                dirs_vec.push(la.join("agy").join("bin"));
                 dirs_vec.push(la.join("Microsoft").join("WindowsApps"));
                 dirs_vec.push(la.join("Programs"));
                 dirs_vec.push(la.join("Programs").join("Git").join("cmd"));
                 dirs_vec.push(la.join("Programs").join("Microsoft VS Code").join("bin"));
                 dirs_vec.push(la.join("Volta").join("bin"));
+                dirs_vec.push(la.join("agy").join("bin"));
+                dirs_vec.push(la.join("pnpm").join("bin"));
+                dirs_vec.push(la.join("pnpm"));
             }
             dirs_vec.push(home.join("scoop").join("shims"));
         }
@@ -196,18 +200,16 @@ pub fn enriched_path() -> String {
 
 pub fn which_cli(bin: &str) -> Option<String> {
     let path_str = enriched_path();
-    for dir in std::env::split_paths(&path_str) {
-        #[cfg(target_os = "windows")]
-        {
-            for ext in windows_cli_extensions() {
-                let cand = dir.join(format!("{bin}{ext}"));
-                if cand.is_file() {
-                    return Some(cand.to_string_lossy().to_string());
-                }
-            }
+    #[cfg(target_os = "windows")]
+    {
+        let dirs: Vec<PathBuf> = std::env::split_paths(&path_str).collect();
+        if let Some(found) = crate::platform::resolve_windows_cli_in_dirs(bin, &dirs) {
+            return Some(found.to_string_lossy().to_string());
         }
-        #[cfg(not(target_os = "windows"))]
-        {
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        for dir in std::env::split_paths(&path_str) {
             let cand = dir.join(bin);
             if cand.is_file() {
                 return Some(cand.to_string_lossy().to_string());
@@ -225,10 +227,19 @@ pub fn which_cli(bin: &str) -> Option<String> {
         .ok()
         .filter(|o| o.status.success())
         .and_then(|o| {
-            String::from_utf8_lossy(&o.stdout)
-                .lines()
-                .next()
-                .map(|s| s.trim().to_string())
+            let stdout = String::from_utf8_lossy(&o.stdout);
+            #[cfg(target_os = "windows")]
+            {
+                stdout
+                    .lines()
+                    .map(str::trim)
+                    .find(|l| !l.is_empty() && crate::platform::has_windows_executable_ext(l))
+                    .map(ToString::to_string)
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                stdout.lines().next().map(|s| s.trim().to_string())
+            }
         })
         .filter(|s| !s.is_empty())
 }
@@ -515,7 +526,7 @@ mod tests {
         let exts = windows_cli_extensions();
         assert_eq!(exts[0], ".cmd");
         assert_eq!(exts[1], ".exe");
-        assert_eq!(exts[exts.len() - 1], "");
+        assert!(!exts.contains(&""));
     }
 
     #[test]
