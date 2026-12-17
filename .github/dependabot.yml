@@ -1,25 +1,41 @@
 version: 2
+# Actualizaciones agrupadas y solo menores/parches: las mayores se revisan a mano
+# (pueden romper el build o el pipeline de releases).
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     labels: ["dependencies", "ci"]
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: monthly
-    open-pull-requests-limit: 5
     groups:
       npm-deps:
         patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "esbuild"
+        update-types: ["version-update:semver-minor"]
     labels: ["dependencies"]
   - package-ecosystem: cargo
     directory: /src-tauri
     schedule:
       interval: monthly
-    open-pull-requests-limit: 5
     groups:
       cargo-deps:
         patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "sha2"
+        update-types: ["version-update:semver-minor"]
     labels: ["dependencies"]
