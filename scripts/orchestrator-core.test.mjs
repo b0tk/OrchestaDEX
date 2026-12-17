@@ -26,6 +26,7 @@ import {
   pickAutoPipeline,
   fallbackModels,
   formatTokens,
+  shouldHandleHeaderDblClickMaximize,
 } from "../ui/src/orchestrator-core.js";
 
 test("VS Code layout: togglePanel flips sidebar, chat and bottom panel without mutating input", () => {
@@ -373,4 +374,21 @@ test("formatTokens abrevia", () => {
   assert.equal(formatTokens(950), "950");
   assert.equal(formatTokens(299000), "299k");
   assert.equal(formatTokens(1200000), "1.2M");
+});
+
+test("shouldHandleHeaderDblClickMaximize evita doble toggle con data-tauri-drag-region y controles interactivos", () => {
+  const makeTarget = ({ dragRegion = false, interactiveMatch = false } = {}) => ({
+    hasAttribute: (attr) => attr === "data-tauri-drag-region" && dragRegion,
+    closest: (_selector) => (interactiveMatch ? {} : null),
+  });
+
+  // Elementos con data-tauri-drag-region ya son manejados nativamente por Tauri v2 en mousedown (detail === 2)
+  assert.equal(shouldHandleHeaderDblClickMaximize(makeTarget({ dragRegion: true })), false);
+  // Botones, chips y controles de ventana nunca deben disparar maximize al hacer doble clic
+  assert.equal(shouldHandleHeaderDblClickMaximize(makeTarget({ dragRegion: false, interactiveMatch: true })), false);
+  // Hijos visuales sin data-tauri-drag-region propio (.brand-nv, .brand-logo, hueco de .header-right) sí deben alternar una sola vez
+  assert.equal(shouldHandleHeaderDblClickMaximize(makeTarget({ dragRegion: false, interactiveMatch: false })), true);
+  // Entradas nulas o sin API DOM
+  assert.equal(shouldHandleHeaderDblClickMaximize(null), false);
+  assert.equal(shouldHandleHeaderDblClickMaximize({}), false);
 });

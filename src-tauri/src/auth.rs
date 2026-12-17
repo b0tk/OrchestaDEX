@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::time::timeout;
 
 use crate::discovery::{build_async_cli_command, enriched_path, needs_cmd_wrapper, tools_dir, which_cli};
@@ -69,7 +69,9 @@ pub fn auto_answer_for(text: &str) -> Option<&'static str> {
     }
 }
 
+#[cfg(target_os = "macos")]
 const KEYCHAIN_SERVICE: &str = "cl.novuvitae.orchestadex";
+#[cfg(target_os = "macos")]
 const LEGACY_KEYCHAIN_SERVICE: &str = "cl.novuvitae.nvcodex";
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -199,22 +201,44 @@ fn credentials_file_path() -> Option<PathBuf> {
 }
 
 #[cfg(target_os = "windows")]
-fn load_credentials_map() -> serde_json::Map<String, serde_json::Value> {
-    if let Some(dpapi_path) = dpapi_credentials_path() {
-        if let Ok(blob) = fs::read(&dpapi_path) {
-            if let Ok(plain) = crate::platform::dpapi_decrypt(&blob) {
-                if let Ok(serde_json::Value::Object(map)) = serde_json::from_slice(&plain) {
-                    return map;
-                }
+fn backup_corrupt_dpapi_file(dpapi_path: &std::path::Path, reason: &str) {
+    let bak_path = dpapi_path.with_extension("dpapi.bak");
+    eprintln!(
+        "[auth][warn] No se pudo cargar {} ({reason}); creando respaldo en {}",
+        dpapi_path.display(),
+        bak_path.display()
+    );
+    let _ = fs::copy(dpapi_path, &bak_path);
+}
+
+#[cfg(target_os = "windows")]
+fn load_credentials_map_at(
+    dpapi_path: &std::path::Path,
+    legacy_path: Option<&std::path::Path>,
+) -> serde_json::Map<String, serde_json::Value> {
+    if dpapi_path.is_file() {
+        match fs::read(dpapi_path) {
+            Ok(blob) => match crate::platform::dpapi_decrypt(&blob) {
+                Ok(plain) => match serde_json::from_slice::<serde_json::Value>(&plain) {
+                    Ok(serde_json::Value::Object(map)) => return map,
+                    Ok(_) => backup_corrupt_dpapi_file(dpapi_path, "contenido JSON no es un objeto"),
+                    Err(err) => {
+                        backup_corrupt_dpapi_file(dpapi_path, &format!("JSON inválido: {err}"))
+                    }
+                },
+                Err(err) => backup_corrupt_dpapi_file(dpapi_path, &err),
+            },
+            Err(err) => {
+                eprintln!("[auth][warn] Error leyendo {}: {err}", dpapi_path.display());
             }
         }
     }
     // Migración automática desde credentials.json en texto plano si existía.
-    if let Some(legacy_path) = credentials_file_path() {
-        if let Ok(raw) = fs::read_to_string(&legacy_path) {
+    if let Some(legacy) = legacy_path {
+        if let Ok(raw) = fs::read_to_string(legacy) {
             if let Ok(serde_json::Value::Object(map)) = serde_json::from_str(&raw) {
-                if save_credentials_map(&map).is_ok() {
-                    let _ = fs::remove_file(&legacy_path);
+                if save_credentials_map_at(dpapi_path, Some(legacy), &map).is_ok() {
+                    let _ = fs::remove_file(legacy);
                 }
                 return map;
             }
@@ -224,22 +248,53 @@ fn load_credentials_map() -> serde_json::Map<String, serde_json::Value> {
 }
 
 #[cfg(target_os = "windows")]
-fn save_credentials_map(map: &serde_json::Map<String, serde_json::Value>) -> Result<(), String> {
-    let path = dpapi_credentials_path()
-        .ok_or_else(|| "No se pudo resolver ~/.orchestadex/credentials.dpapi".to_string())?;
+fn save_credentials_map_at(
+    path: &std::path::Path,
+    legacy_path: Option<&std::path::Path>,
+    map: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let json = serde_json::to_vec(&serde_json::Value::Object(map.clone()))
         .map_err(|e| e.to_string())?;
     let encrypted = crate::platform::dpapi_encrypt(&json)?;
-    fs::write(&path, encrypted).map_err(|e| e.to_string())?;
-    if let Some(legacy_path) = credentials_file_path() {
-        if legacy_path.is_file() {
-            let _ = fs::remove_file(legacy_path);
+    let tmp_path = path.with_extension("dpapi.tmp");
+    {
+        let mut file = fs::File::create(&tmp_path).map_err(|e| e.to_string())?;
+        file.write_all(&encrypted).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+    }
+    if let Err(err) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!(
+            "Error reemplazando atómicamente {}: {err}",
+            path.display()
+        ));
+    }
+    if let Some(legacy) = legacy_path {
+        if legacy.is_file() {
+            let _ = fs::remove_file(legacy);
         }
     }
     Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn load_credentials_map() -> serde_json::Map<String, serde_json::Value> {
+    let Some(dpapi_path) = dpapi_credentials_path() else {
+        return serde_json::Map::new();
+    };
+    let legacy = credentials_file_path();
+    load_credentials_map_at(&dpapi_path, legacy.as_deref())
+}
+
+#[cfg(target_os = "windows")]
+fn save_credentials_map(map: &serde_json::Map<String, serde_json::Value>) -> Result<(), String> {
+    let path = dpapi_credentials_path()
+        .ok_or_else(|| "No se pudo resolver ~/.orchestadex/credentials.dpapi".to_string())?;
+    let legacy = credentials_file_path();
+    save_credentials_map_at(&path, legacy.as_deref(), map)
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -418,11 +473,8 @@ pub async fn ensure_npm_cli(app: &AppHandle, bin: &str, pkg: &str) -> Result<Str
 
     let bin_dir = dir.join("node_modules").join(".bin");
     #[cfg(target_os = "windows")]
-    for ext in [".cmd", ".exe", ".bat", ""] {
-        let installed_bin = bin_dir.join(format!("{bin}{ext}"));
-        if installed_bin.is_file() {
-            return Ok(installed_bin.to_string_lossy().to_string());
-        }
+    if let Some(installed_bin) = crate::platform::resolve_windows_cli_in_dirs(bin, &[bin_dir]) {
+        return Ok(installed_bin.to_string_lossy().to_string());
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -1673,5 +1725,35 @@ mod tests {
         assert!(!gemini_login_args().contains(&"--skip-trust"));
         assert!(should_retry_codex_device_auth("Error: EADDRINUSE 127.0.0.1:1455"));
         assert!(!should_retry_codex_device_auth("User cancelled"));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn test_atomic_dpapi_save_and_corrupt_backup() {
+        let base = std::env::temp_dir().join(format!("orchestadex_dpapi_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+
+        let dpapi_path = base.join("credentials.dpapi");
+        let tmp_path = base.join("credentials.dpapi.tmp");
+        let bak_path = base.join("credentials.dpapi.bak");
+        let legacy_path = base.join("credentials.json");
+
+        let mut map = serde_json::Map::new();
+        map.insert("anthropic".to_string(), serde_json::Value::String("sk-test".to_string()));
+        save_credentials_map_at(&dpapi_path, Some(&legacy_path), &map).unwrap();
+        assert!(dpapi_path.is_file());
+        assert!(!tmp_path.exists());
+
+        let loaded = load_credentials_map_at(&dpapi_path, Some(&legacy_path));
+        assert_eq!(loaded.get("anthropic").and_then(|v| v.as_str()), Some("sk-test"));
+
+        // Si el archivo DPAPI se corrompe, load_credentials_map_at debe respaldarlo en .dpapi.bak
+        fs::write(&dpapi_path, b"corrupted-dpapi-blob").unwrap();
+        let recovered = load_credentials_map_at(&dpapi_path, None);
+        assert!(recovered.is_empty());
+        assert!(bak_path.is_file());
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

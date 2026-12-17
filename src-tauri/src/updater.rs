@@ -289,8 +289,19 @@ pub async fn install_update(app: AppHandle, url: String) -> Result<String, Strin
     #[cfg(target_os = "windows")]
     {
         let _ = &work;
-        std::process::Command::new(&pkg)
-            .spawn()
+        let is_msi = pkg
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("msi"))
+            .unwrap_or(false);
+        let mut cmd = if is_msi {
+            let mut c = std::process::Command::new("msiexec.exe");
+            c.arg("/i").arg(&pkg);
+            c
+        } else {
+            std::process::Command::new(&pkg)
+        };
+        cmd.spawn()
             .map_err(|e| format!("No se pudo abrir el instalador: {e}"))?;
         let handle = app.clone();
         tokio::spawn(async move {

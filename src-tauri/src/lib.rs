@@ -600,7 +600,7 @@ fn win_toggle_maximize(window: tauri::Window) -> bool {
     } else {
         let _ = window.maximize();
     }
-    !was_max
+    window.is_maximized().unwrap_or(!was_max)
 }
 
 #[tauri::command]
