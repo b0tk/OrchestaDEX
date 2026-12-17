@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
-use tokio::process::Command;
 use tokio::time::timeout;
 
 /// Versiones mayores a probar, en orden. La 20 es la red de seguridad para
@@ -109,8 +108,81 @@ fn http_client() -> Result<reqwest::Client, String> {
 }
 
 async fn node_runs(bin_dir: &Path) -> bool {
-    let fut = Command::new(bin_dir.join(node_exe())).arg("-v").output();
+    let bin = bin_dir.join(node_exe());
+    let bin_str = bin.to_string_lossy().to_string();
+    let fut = crate::platform::async_command(&bin_str, &["-v"]).output();
     matches!(timeout(Duration::from_secs(5), fut).await, Ok(Ok(o)) if o.status.success())
+}
+
+#[cfg(target_os = "windows")]
+async fn extract_archive(archive: &Path, staging: &Path) -> Result<(), String> {
+    let archive_str = archive.to_string_lossy().to_string();
+    let staging_str = staging.to_string_lossy().to_string();
+
+    // Usa el bsdtar integrado de Windows (System32\tar.exe) para evitar conflictos
+    // con GNU tar de Git Bash/MSYS2, que no descomprime archivos .zip.
+    let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
+    let win_tar = PathBuf::from(system_root).join("System32").join("tar.exe");
+    let mut tar_err: Option<String> = None;
+    if win_tar.is_file() {
+        let win_tar_str = win_tar.to_string_lossy().to_string();
+        match crate::platform::async_command(
+            &win_tar_str,
+            &["-xf", &archive_str, "-C", &staging_str],
+        )
+        .output()
+        .await
+        {
+            Ok(out) if out.status.success() => return Ok(()),
+            Ok(out) => {
+                tar_err = Some(String::from_utf8_lossy(&out.stderr).trim().to_string());
+            }
+            Err(e) => {
+                tar_err = Some(e.to_string());
+            }
+        }
+    }
+
+    let ps_quote = |s: &str| format!("'{}'", s.replace('\'', "''"));
+    let script = format!(
+        "Expand-Archive -LiteralPath {} -DestinationPath {} -Force",
+        ps_quote(&archive_str),
+        ps_quote(&staging_str)
+    );
+    let out = crate::platform::async_command(
+        "powershell.exe",
+        &["-NoProfile", "-NonInteractive", "-Command", &script],
+    )
+    .output()
+    .await
+    .map_err(|e| format!("No se pudo descomprimir Node.js: {e}"))?;
+    if !out.status.success() {
+        let ps_err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let detail = match tar_err.filter(|s| !s.is_empty()) {
+            Some(te) if !ps_err.is_empty() => format!("tar: {te}; Expand-Archive: {ps_err}"),
+            Some(te) => format!("tar: {te}"),
+            None => ps_err,
+        };
+        return Err(format!("No se pudo descomprimir Node.js: {detail}"));
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+async fn extract_archive(archive: &Path, staging: &Path) -> Result<(), String> {
+    let archive_str = archive.to_string_lossy().to_string();
+    let staging_str = staging.to_string_lossy().to_string();
+    let out = crate::platform::async_command("tar", &["-xf", &archive_str, "-C", &staging_str])
+        .output()
+        .await
+        .map_err(|e| format!("No se pudo ejecutar tar: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "tar falló: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(())
 }
 
 async fn download_once(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
@@ -166,17 +238,9 @@ async fn install_from(client: &reqwest::Client, base: &str) -> Result<(), String
     let archive = staging.join(&asset.filename);
     std::fs::write(&archive, &bytes).map_err(|e| format!("No se pudo guardar el archivo: {e}"))?;
 
-    let out = Command::new("tar")
-        .arg("-xf")
-        .arg(&archive)
-        .arg("-C")
-        .arg(&staging)
-        .output()
-        .await
-        .map_err(|e| format!("No se pudo ejecutar tar: {e}"))?;
-    if !out.status.success() {
+    if let Err(e) = extract_archive(&archive, &staging).await {
         let _ = std::fs::remove_dir_all(&staging);
-        return Err(format!("tar falló: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(e);
     }
 
     let extracted = std::fs::read_dir(&staging)

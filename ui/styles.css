@@ -607,6 +607,24 @@ html:not([data-os="macos"]) .traffic-spacer {
   width: 10px;
 }
 
+html[data-os="windows"] .win-controls {
+  gap: 0;
+  margin-left: 6px;
+}
+
+html[data-os="windows"] .win-btn {
+  width: 36px;
+  height: 28px;
+  border-radius: 5px;
+  font-size: 12px;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+html[data-os="windows"] .win-btn--close:hover {
+  background: #c42b1c;
+  color: #ffffff;
+}
+
 .win-btn {
   width: 28px;
   height: 24px;

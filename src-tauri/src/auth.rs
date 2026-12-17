@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+#[cfg(target_os = "macos")]
+use std::process::Command;
+use std::process::Stdio;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -186,12 +188,61 @@ pub fn keychain_delete(account: &str) {
     }
 }
 
+#[cfg(target_os = "windows")]
+fn dpapi_credentials_path() -> Option<PathBuf> {
+    crate::workspace::app_data_dir().map(|d| d.join("credentials.dpapi"))
+}
+
 #[cfg(not(target_os = "macos"))]
 fn credentials_file_path() -> Option<PathBuf> {
     crate::workspace::app_data_dir().map(|d| d.join("credentials.json"))
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+fn load_credentials_map() -> serde_json::Map<String, serde_json::Value> {
+    if let Some(dpapi_path) = dpapi_credentials_path() {
+        if let Ok(blob) = fs::read(&dpapi_path) {
+            if let Ok(plain) = crate::platform::dpapi_decrypt(&blob) {
+                if let Ok(serde_json::Value::Object(map)) = serde_json::from_slice(&plain) {
+                    return map;
+                }
+            }
+        }
+    }
+    // Migración automática desde credentials.json en texto plano si existía.
+    if let Some(legacy_path) = credentials_file_path() {
+        if let Ok(raw) = fs::read_to_string(&legacy_path) {
+            if let Ok(serde_json::Value::Object(map)) = serde_json::from_str(&raw) {
+                if save_credentials_map(&map).is_ok() {
+                    let _ = fs::remove_file(&legacy_path);
+                }
+                return map;
+            }
+        }
+    }
+    serde_json::Map::new()
+}
+
+#[cfg(target_os = "windows")]
+fn save_credentials_map(map: &serde_json::Map<String, serde_json::Value>) -> Result<(), String> {
+    let path = dpapi_credentials_path()
+        .ok_or_else(|| "No se pudo resolver ~/.orchestadex/credentials.dpapi".to_string())?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let json = serde_json::to_vec(&serde_json::Value::Object(map.clone()))
+        .map_err(|e| e.to_string())?;
+    let encrypted = crate::platform::dpapi_encrypt(&json)?;
+    fs::write(&path, encrypted).map_err(|e| e.to_string())?;
+    if let Some(legacy_path) = credentials_file_path() {
+        if legacy_path.is_file() {
+            let _ = fs::remove_file(legacy_path);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
 fn load_credentials_map() -> serde_json::Map<String, serde_json::Value> {
     let Some(path) = credentials_file_path() else {
         return serde_json::Map::new();
@@ -203,7 +254,7 @@ fn load_credentials_map() -> serde_json::Map<String, serde_json::Value> {
         .unwrap_or_default()
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn save_credentials_map(map: &serde_json::Map<String, serde_json::Value>) -> Result<(), String> {
     let path = credentials_file_path()
         .ok_or_else(|| "No se pudo resolver ~/.orchestadex/credentials.json".to_string())?;
@@ -213,11 +264,8 @@ fn save_credentials_map(map: &serde_json::Map<String, serde_json::Value>) -> Res
     let json = serde_json::to_string_pretty(&serde_json::Value::Object(map.clone()))
         .map_err(|e| e.to_string())?;
     fs::write(&path, json).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
-    }
+    use std::os::unix::fs::PermissionsExt;
+    let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
     Ok(())
 }
 
@@ -475,10 +523,7 @@ async fn detect_chatgpt_session() -> ProviderSession {
     }
 
     if let Some(bin) = codex_bin {
-        let fut = tokio::process::Command::new(&bin)
-            .args(["login", "status"])
-            .env("PATH", enriched_path())
-            .output();
+        let fut = build_async_cli_command(&bin, &["login", "status"]).output();
         if let Ok(Ok(out)) = timeout(Duration::from_secs(3), fut).await {
             if out.status.success() {
                 let combined = format!(
@@ -552,8 +597,7 @@ pub fn resolve_github_token() -> Option<String> {
         return Some(tok);
     }
     let gh = which_cli("gh")?;
-    let out = Command::new(gh)
-        .args(["auth", "token"])
+    let out = crate::platform::sync_command(&gh, &["auth", "token"])
         .env("PATH", enriched_path())
         .output()
         .ok()?;
@@ -624,10 +668,7 @@ pub async fn github_session() -> GitHubProfile {
         }
     }
     if let Some(gh) = which_cli("gh") {
-        let fut = tokio::process::Command::new(gh)
-            .args(["auth", "token"])
-            .env("PATH", enriched_path())
-            .output();
+        let fut = build_async_cli_command(&gh, &["auth", "token"]).output();
         if let Ok(Ok(out)) = timeout(Duration::from_secs(4), fut).await {
             if out.status.success() {
                 let tok = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -650,8 +691,7 @@ pub async fn github_session() -> GitHubProfile {
 pub fn github_logout() {
     keychain_delete("github_token");
     if let Some(gh) = which_cli("gh") {
-        let _ = Command::new(gh)
-            .args(["auth", "logout", "-h", "github.com"])
+        let _ = crate::platform::sync_command(&gh, &["auth", "logout", "-h", "github.com"])
             .env("PATH", enriched_path())
             .output();
     }
@@ -1335,27 +1375,86 @@ pub async fn provider_browser_login(
             emit_auth_status(&app, "github", "Preparando GitHub CLI…");
             let gh = if let Some(existing) = which_cli("gh") {
                 existing
-            } else if let Some(brew) = which_cli("brew") {
-                emit_auth_status(&app, "github", "Instalando gh con Homebrew…");
-                emit_log(&app, "info", "auth", "Instalando GitHub CLI (gh) con Homebrew...");
-                let out = build_async_cli_command(&brew, &["install", "gh"])
-                    .output()
-                    .await
-                    .map_err(|e| format!("Error ejecutando brew install gh: {e}"))?;
-                if !out.status.success() {
-                    return Ok(failed_login_result(
-                        "github",
-                        "No se pudo instalar GitHub CLI (`gh`) con Homebrew.",
-                        "No se pudo instalar GitHub CLI (`gh`) con Homebrew.",
-                    ));
-                }
-                which_cli("gh").ok_or_else(|| "No se encontró `gh` tras instalarlo.".to_string())?
             } else {
-                return Ok(failed_login_result(
-                    "github",
-                    "No se encontró GitHub CLI (`gh`) ni Homebrew. Instala GitHub CLI (cli.github.com) o pega un GitHub PAT en 'Opcional · API Keys / Tokens'.",
-                    "Falta GitHub CLI (`gh`).",
-                ));
+                #[cfg(target_os = "windows")]
+                {
+                    if let Some(winget) = which_cli("winget") {
+                        emit_auth_status(&app, "github", "Instalando gh con winget…");
+                        emit_log(&app, "info", "auth", "Instalando GitHub CLI (gh) con winget...");
+                        let out = build_async_cli_command(
+                            &winget,
+                            &[
+                                "install",
+                                "--id",
+                                "GitHub.cli",
+                                "-e",
+                                "--accept-package-agreements",
+                                "--accept-source-agreements",
+                                "--silent",
+                            ],
+                        )
+                        .output()
+                        .await
+                        .map_err(|e| format!("Error ejecutando winget install GitHub.cli: {e}"))?;
+                        if !out.status.success() {
+                            return Ok(failed_login_result(
+                                "github",
+                                "No se pudo instalar GitHub CLI (`gh`) con winget.",
+                                "No se pudo instalar GitHub CLI (`gh`) con winget.",
+                            ));
+                        }
+                        which_cli("gh")
+                            .ok_or_else(|| "No se encontró `gh` tras instalarlo.".to_string())?
+                    } else if let Some(scoop) = which_cli("scoop") {
+                        emit_auth_status(&app, "github", "Instalando gh con Scoop…");
+                        emit_log(&app, "info", "auth", "Instalando GitHub CLI (gh) con Scoop...");
+                        let out = build_async_cli_command(&scoop, &["install", "gh"])
+                            .output()
+                            .await
+                            .map_err(|e| format!("Error ejecutando scoop install gh: {e}"))?;
+                        if !out.status.success() {
+                            return Ok(failed_login_result(
+                                "github",
+                                "No se pudo instalar GitHub CLI (`gh`) con Scoop.",
+                                "No se pudo instalar GitHub CLI (`gh`) con Scoop.",
+                            ));
+                        }
+                        which_cli("gh")
+                            .ok_or_else(|| "No se encontró `gh` tras instalarlo.".to_string())?
+                    } else {
+                        return Ok(failed_login_result(
+                            "github",
+                            "No se encontró GitHub CLI (`gh`) ni winget/scoop. Instala GitHub CLI (cli.github.com) o pega un GitHub PAT en 'Opcional · API Keys / Tokens'.",
+                            "Falta GitHub CLI (`gh`).",
+                        ));
+                    }
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    if let Some(brew) = which_cli("brew") {
+                        emit_auth_status(&app, "github", "Instalando gh con Homebrew…");
+                        emit_log(&app, "info", "auth", "Instalando GitHub CLI (gh) con Homebrew...");
+                        let out = build_async_cli_command(&brew, &["install", "gh"])
+                            .output()
+                            .await
+                            .map_err(|e| format!("Error ejecutando brew install gh: {e}"))?;
+                        if !out.status.success() {
+                            return Ok(failed_login_result(
+                                "github",
+                                "No se pudo instalar GitHub CLI (`gh`) con Homebrew.",
+                                "No se pudo instalar GitHub CLI (`gh`) con Homebrew.",
+                            ));
+                        }
+                        which_cli("gh")
+                            .ok_or_else(|| "No se encontró `gh` tras instalarlo.".to_string())?
+                    } else {
+                        return Ok(failed_login_result(
+                            "github",
+                            "No se encontró GitHub CLI (`gh`) ni Homebrew. Instala GitHub CLI (cli.github.com) o pega un GitHub PAT en 'Opcional · API Keys / Tokens'.",
+                            "Falta GitHub CLI (`gh`).",
+                        ));
+                    }
+                }
             };
 
             emit_auth_status(&app, "github", "Abriendo GitHub en navegador…");
@@ -1405,8 +1504,7 @@ pub fn provider_logout(app: &AppHandle, provider: &str) -> Result<(), String> {
     match provider {
         "claude" => {
             if let Some(bin) = which_cli("claude") {
-                let _ = Command::new(bin)
-                    .args(["auth", "logout"])
+                let _ = crate::platform::sync_command(&bin, &["auth", "logout"])
                     .env("PATH", enriched_path())
                     .env_remove("CLAUDECODE")
                     .output();
@@ -1414,8 +1512,7 @@ pub fn provider_logout(app: &AppHandle, provider: &str) -> Result<(), String> {
         }
         "chatgpt" => {
             if let Some(bin) = which_cli("codex") {
-                let _ = Command::new(bin)
-                    .args(["logout"])
+                let _ = crate::platform::sync_command(&bin, &["logout"])
                     .env("PATH", enriched_path())
                     .output();
             }
