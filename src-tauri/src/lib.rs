@@ -6,6 +6,7 @@ mod gentle;
 mod logs;
 mod migration;
 mod node_runtime;
+mod platform;
 mod project_config;
 mod skills_plugins;
 mod ssh;
@@ -33,7 +34,12 @@ struct AppState {
 
 #[tauri::command]
 fn get_platform_os() -> String {
-    std::env::consts::OS.to_string()
+    platform::os_name().to_string()
+}
+
+#[tauri::command]
+fn get_default_shell_name() -> String {
+    platform::default_shell().2.to_string()
 }
 
 #[tauri::command]
@@ -555,7 +561,12 @@ fn open_antigravity_window(app: AppHandle) -> Result<(), String> {
             .traffic_light_position(tauri::LogicalPosition::new(16.0, 18.0));
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        builder = builder.decorations(false).transparent(true).shadow(true);
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         builder = builder.decorations(false);
     }
@@ -564,16 +575,7 @@ fn open_antigravity_window(app: AppHandle) -> Result<(), String> {
         .build()
         .map_err(|e| format!("Error abriendo ventana Antigravity: {e}"))?;
 
-    #[cfg(target_os = "macos")]
-    {
-        use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial};
-        let _ = apply_vibrancy(&win, NSVisualEffectMaterial::Sidebar, None, None);
-    }
-    #[cfg(target_os = "windows")]
-    {
-        let _ = window_vibrancy::apply_mica(&win, Some(true));
-    }
-    let _ = win;
+    platform::configure_secondary_window(&win);
     Ok(())
 }
 
@@ -591,12 +593,19 @@ fn win_minimize(window: tauri::Window) {
 }
 
 #[tauri::command]
-fn win_toggle_maximize(window: tauri::Window) {
-    if window.is_maximized().unwrap_or(false) {
+fn win_toggle_maximize(window: tauri::Window) -> bool {
+    let was_max = window.is_maximized().unwrap_or(false);
+    if was_max {
         let _ = window.unmaximize();
     } else {
         let _ = window.maximize();
     }
+    window.is_maximized().unwrap_or(!was_max)
+}
+
+#[tauri::command]
+fn win_is_maximized(window: tauri::Window) -> bool {
+    window.is_maximized().unwrap_or(false)
 }
 
 #[tauri::command]
@@ -610,27 +619,13 @@ pub fn run() {
         .manage(AppState::default())
         .setup(|app| {
             if let Some(window) = app.get_webview_window("main") {
-                #[cfg(target_os = "macos")]
-                {
-                    use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial};
-                    let _ = apply_vibrancy(&window, NSVisualEffectMaterial::Sidebar, None, None);
-                }
-
-                #[cfg(target_os = "windows")]
-                {
-                    let _ = window.set_decorations(false);
-                    let _ = window_vibrancy::apply_mica(&window, Some(true));
-                }
-
-                #[cfg(all(unix, not(target_os = "macos")))]
-                {
-                    let _ = window.set_decorations(false);
-                }
+                platform::configure_main_window(&window);
             }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_platform_os,
+            get_default_shell_name,
             get_usage,
             set_usage_budget,
             reset_usage,
@@ -711,6 +706,7 @@ pub fn run() {
             focus_main_window,
             win_minimize,
             win_toggle_maximize,
+            win_is_maximized,
             win_close,
         ])
         .build(tauri::generate_context!())

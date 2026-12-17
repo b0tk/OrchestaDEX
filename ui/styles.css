@@ -628,6 +628,28 @@ html:not([data-os="macos"]) .traffic-spacer {
   color: #ffffff;
 }
 
+html[data-os="windows"] .win-controls {
+  gap: 0;
+  margin-left: 6px;
+}
+
+html[data-os="windows"] .win-btn {
+  width: 36px;
+  height: 28px;
+  border-radius: 5px;
+  font-size: 12px;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+html.is-maximized[data-os="windows"] .win-btn {
+  border-radius: 0;
+}
+
+html[data-os="windows"] .win-btn--close:hover {
+  background: #c42b1c;
+  color: #ffffff;
+}
+
 .rail-spacer {
   flex: 1;
 }

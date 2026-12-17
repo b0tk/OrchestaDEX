@@ -3,7 +3,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::UNIX_EPOCH;
 use tauri::AppHandle;
 use url::Url;
@@ -107,10 +106,79 @@ fn file_uri_to_path(uri: &str) -> Option<String> {
         }
         return Some(trimmed.trim_start_matches("file://").to_string());
     }
-    if trimmed.starts_with('/') {
+    if trimmed.starts_with('/') || crate::platform::is_windows_abs_path(trimmed) {
         return Some(trimmed.to_string());
     }
     None
+}
+
+fn encode_sqlite_uri_path(normalized: &str) -> String {
+    let mut out = String::with_capacity(normalized.len() + 16);
+    for &b in normalized.as_bytes() {
+        let safe = matches!(
+            b,
+            b'A'..=b'Z'
+                | b'a'..=b'z'
+                | b'0'..=b'9'
+                | b'-'
+                | b'.'
+                | b'_'
+                | b'~'
+                | b'/'
+                | b':'
+                | b'@'
+                | b'!'
+                | b'$'
+                | b'&'
+                | b'\''
+                | b'('
+                | b')'
+                | b'*'
+                | b'+'
+                | b','
+                | b';'
+                | b'='
+        );
+        if safe {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    out
+}
+
+/// Construye un URI SQLite de solo lectura compatible tanto con Unix (`/path`)
+/// como con Windows (`C:\path` → `file:///C:/path` y UNC `\\host\share\db` → `file:////host/share/db`),
+/// codificando caracteres reservados de URI (`%`, `?`, `#`, espacios, etc.).
+pub fn sqlite_readonly_uri(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    let raw_str = raw.as_ref();
+
+    if raw_str
+        .get(..8)
+        .map(|p| p.eq_ignore_ascii_case(r"\\?\UNC\"))
+        .unwrap_or(false)
+    {
+        let unc_rest = raw_str[8..].replace('\\', "/");
+        let encoded = encode_sqlite_uri_path(unc_rest.trim_start_matches('/'));
+        return format!("file:////{encoded}?mode=ro&immutable=1");
+    }
+    let stripped = raw_str.strip_prefix(r"\\?\").unwrap_or(raw_str);
+
+    if stripped.starts_with(r"\\") {
+        let unc_rest = stripped.trim_start_matches('\\').replace('\\', "/");
+        let encoded = encode_sqlite_uri_path(&unc_rest);
+        return format!("file:////{encoded}?mode=ro&immutable=1");
+    }
+
+    let normalized = stripped.replace('\\', "/");
+    let encoded = encode_sqlite_uri_path(&normalized);
+    if crate::platform::is_windows_abs_path(stripped) {
+        format!("file:///{encoded}?mode=ro&immutable=1")
+    } else {
+        format!("file:{encoded}?mode=ro&immutable=1")
+    }
 }
 
 fn mtime_iso(path: &Path) -> String {
@@ -510,14 +578,16 @@ fn query_antigravity_db_metadata() -> Vec<(String, String, Option<String>, Strin
     let Some(sqlite_bin) = crate::discovery::which_cli("sqlite3") else {
         return Vec::new();
     };
-    let uri = format!("file:{}?mode=ro&immutable=1", db.to_string_lossy());
-    let out = Command::new(sqlite_bin)
-        .args([
+    let uri = sqlite_readonly_uri(&db);
+    let out = crate::platform::sync_command(
+        &sqlite_bin,
+        &[
             "-json",
             &uri,
             "SELECT conversation_id, title, workspace_uris, last_modified_time FROM conversation_summaries ORDER BY last_modified_time DESC LIMIT 40;",
-        ])
-        .output();
+        ],
+    )
+    .output();
 
     let Ok(out) = out else {
         return Vec::new();
@@ -1267,5 +1337,53 @@ mod tests {
         let a = r#"{"type":"PLANNER_RESPONSE","created_at":"2026-12-15T00:01:00Z","content":"Plan completado."}"#;
         let (_, am) = parse_antigravity_transcript_line(a).unwrap();
         assert_eq!(am.unwrap().content, "Plan completado.");
+    }
+
+    #[test]
+    fn test_windows_paths_and_sqlite_uri() {
+        assert_eq!(
+            file_uri_to_path(r"C:\Users\dev\OrchestaDEX").as_deref(),
+            Some(r"C:\Users\dev\OrchestaDEX")
+        );
+        assert_eq!(
+            file_uri_to_path("/Users/dev/OrchestaDEX").as_deref(),
+            Some("/Users/dev/OrchestaDEX")
+        );
+        assert_eq!(
+            sqlite_readonly_uri(Path::new(r"C:\Users\dev\.gemini\antigravity\conversation_summaries.db")),
+            "file:///C:/Users/dev/.gemini/antigravity/conversation_summaries.db?mode=ro&immutable=1"
+        );
+        assert_eq!(
+            sqlite_readonly_uri(Path::new("/Users/dev/.gemini/antigravity/conversation_summaries.db")),
+            "file:/Users/dev/.gemini/antigravity/conversation_summaries.db?mode=ro&immutable=1"
+        );
+    }
+
+    #[test]
+    fn test_sqlite_readonly_uri_unc_and_reserved_chars() {
+        assert_eq!(
+            sqlite_readonly_uri(Path::new(r"\\nas01\team\conversation_summaries.db")),
+            "file:////nas01/team/conversation_summaries.db?mode=ro&immutable=1"
+        );
+        assert_eq!(
+            sqlite_readonly_uri(Path::new(r"\\nas01\team share\db#1.sqlite")),
+            "file:////nas01/team%20share/db%231.sqlite?mode=ro&immutable=1"
+        );
+        assert_eq!(
+            sqlite_readonly_uri(Path::new(r"C:\Users\dev\My Project #1\100%real?yes.db")),
+            "file:///C:/Users/dev/My%20Project%20%231/100%25real%3Fyes.db?mode=ro&immutable=1"
+        );
+        assert_eq!(
+            sqlite_readonly_uri(Path::new(r"\\?\C:\Users\dev\a#b.db")),
+            "file:///C:/Users/dev/a%23b.db?mode=ro&immutable=1"
+        );
+        assert_eq!(
+            sqlite_readonly_uri(Path::new(r"\\?\UNC\nas01\share\a.db")),
+            "file:////nas01/share/a.db?mode=ro&immutable=1"
+        );
+        assert_eq!(
+            sqlite_readonly_uri(Path::new("/Users/dev/dir #1/a?b%c.db")),
+            "file:/Users/dev/dir%20%231/a%3Fb%25c.db?mode=ro&immutable=1"
+        );
     }
 }

@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 use std::time::Duration;
 
 use crate::ssh::list_ssh_hosts;
@@ -78,40 +77,19 @@ pub fn remove_lan_host(host: &str) -> Result<Vec<String>, String> {
     Ok(hosts)
 }
 
+#[allow(dead_code)]
 pub fn windows_cli_extensions() -> &'static [&'static str] {
-    &[".cmd", ".exe", ".bat", ".com", ""]
+    crate::platform::windows_cli_extensions()
 }
 
 pub fn needs_cmd_wrapper(bin_path: &str) -> bool {
-    let lower = bin_path.trim().to_ascii_lowercase();
-    lower.ends_with(".cmd") || lower.ends_with(".bat")
+    crate::platform::needs_cmd_wrapper(bin_path)
 }
 
 pub fn build_async_cli_command(bin: &str, args: &[&str]) -> tokio::process::Command {
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        let mut cmd = if needs_cmd_wrapper(bin) {
-            let mut c = tokio::process::Command::new("cmd.exe");
-            c.arg("/C").arg(bin).args(args);
-            c
-        } else {
-            let mut c = tokio::process::Command::new(bin);
-            c.args(args);
-            c
-        };
-        cmd.creation_flags(CREATE_NO_WINDOW);
-        cmd.env("PATH", enriched_path());
-        cmd
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let mut cmd = tokio::process::Command::new(bin);
-        cmd.args(args);
-        cmd.env("PATH", enriched_path());
-        cmd
-    }
+    let mut cmd = crate::platform::async_command(bin, args);
+    cmd.env("PATH", enriched_path());
+    cmd
 }
 
 pub fn enriched_path() -> String {
@@ -150,9 +128,20 @@ pub fn enriched_path() -> String {
         #[cfg(target_os = "windows")]
         {
             dirs_vec.push(PathBuf::from(r"C:\Program Files\nodejs"));
+            dirs_vec.push(PathBuf::from(r"C:\Program Files\GitHub CLI"));
+            dirs_vec.push(PathBuf::from(r"C:\Program Files\Git\cmd"));
+            dirs_vec.push(PathBuf::from(r"C:\Program Files\PowerShell\7"));
+            let sys_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
+            dirs_vec.push(PathBuf::from(&sys_root).join("System32").join("OpenSSH"));
+            dirs_vec.push(PathBuf::from(&sys_root).join("System32").join("WindowsPowerShell").join("v1.0"));
             if let Ok(nvm_sym) = std::env::var("NVM_SYMLINK") {
                 if !nvm_sym.trim().is_empty() {
                     dirs_vec.push(PathBuf::from(nvm_sym));
+                }
+            }
+            if let Ok(nvm_home) = std::env::var("NVM_HOME") {
+                if !nvm_home.trim().is_empty() {
+                    dirs_vec.push(PathBuf::from(nvm_home));
                 }
             }
             if let Ok(appdata) = std::env::var("APPDATA") {
@@ -160,8 +149,15 @@ pub fn enriched_path() -> String {
             }
             if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
                 let la = PathBuf::from(local_app);
+                dirs_vec.push(la.join("agy").join("bin"));
+                dirs_vec.push(la.join("Microsoft").join("WindowsApps"));
                 dirs_vec.push(la.join("Programs"));
+                dirs_vec.push(la.join("Programs").join("Git").join("cmd"));
+                dirs_vec.push(la.join("Programs").join("Microsoft VS Code").join("bin"));
                 dirs_vec.push(la.join("Volta").join("bin"));
+                dirs_vec.push(la.join("agy").join("bin"));
+                dirs_vec.push(la.join("pnpm").join("bin"));
+                dirs_vec.push(la.join("pnpm"));
             }
             dirs_vec.push(home.join("scoop").join("shims"));
         }
@@ -205,18 +201,16 @@ pub fn enriched_path() -> String {
 
 pub fn which_cli(bin: &str) -> Option<String> {
     let path_str = enriched_path();
-    for dir in std::env::split_paths(&path_str) {
-        #[cfg(target_os = "windows")]
-        {
-            for ext in windows_cli_extensions() {
-                let cand = dir.join(format!("{bin}{ext}"));
-                if cand.is_file() {
-                    return Some(cand.to_string_lossy().to_string());
-                }
-            }
+    #[cfg(target_os = "windows")]
+    {
+        let dirs: Vec<PathBuf> = std::env::split_paths(&path_str).collect();
+        if let Some(found) = crate::platform::resolve_windows_cli_in_dirs(bin, &dirs) {
+            return Some(found.to_string_lossy().to_string());
         }
-        #[cfg(not(target_os = "windows"))]
-        {
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        for dir in std::env::split_paths(&path_str) {
             let cand = dir.join(bin);
             if cand.is_file() {
                 return Some(cand.to_string_lossy().to_string());
@@ -228,17 +222,25 @@ pub fn which_cli(bin: &str) -> Option<String> {
     #[cfg(not(target_os = "windows"))]
     let locator = "which";
 
-    Command::new(locator)
-        .arg(bin)
+    crate::platform::sync_command(locator, &[bin])
         .env("PATH", &path_str)
         .output()
         .ok()
         .filter(|o| o.status.success())
         .and_then(|o| {
-            String::from_utf8_lossy(&o.stdout)
-                .lines()
-                .next()
-                .map(|s| s.trim().to_string())
+            let stdout = String::from_utf8_lossy(&o.stdout);
+            #[cfg(target_os = "windows")]
+            {
+                stdout
+                    .lines()
+                    .map(str::trim)
+                    .find(|l| !l.is_empty() && crate::platform::has_windows_executable_ext(l))
+                    .map(ToString::to_string)
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                stdout.lines().next().map(|s| s.trim().to_string())
+            }
         })
         .filter(|s| !s.is_empty())
 }
@@ -410,10 +412,7 @@ pub async fn discover_models() -> DiscoveryReport {
     let agy_task = if let Some(ref bin) = agy_cli_path {
         let b = bin.clone();
         Some(tokio::spawn(async move {
-            let fut = tokio::process::Command::new(&b)
-                .arg("models")
-                .env("PATH", enriched_path())
-                .output();
+            let fut = build_async_cli_command(&b, &["models"]).output();
             let Ok(Ok(out)) = tokio::time::timeout(Duration::from_secs(15), fut).await else {
                 return Vec::new();
             };
@@ -528,7 +527,7 @@ mod tests {
         let exts = windows_cli_extensions();
         assert_eq!(exts[0], ".cmd");
         assert_eq!(exts[1], ".exe");
-        assert_eq!(exts[exts.len() - 1], "");
+        assert!(!exts.contains(&""));
     }
 
     #[test]

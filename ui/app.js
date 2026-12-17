@@ -1,9 +1,31 @@
 let invoke;
 let listen;
 
+function pathBaseName(p) {
+  return String(p || "")
+    .replace(/[\\/]+$/, "")
+    .split(/[\\/]/)
+    .pop() || "";
+}
+
+function isAbsolutePath(p) {
+  const s = String(p || "");
+  return s.startsWith("/") || /^[A-Za-z]:[\\/]/.test(s) || s.startsWith("\\\\");
+}
+
+function joinFsPath(root, rel) {
+  const cleanRoot = String(root || "").replace(/[\\/]+$/, "");
+  const cleanRel = String(rel || "").replace(/^[\\/]+/, "");
+  if (!cleanRoot) return cleanRel;
+  const sep = cleanRoot.includes("\\") && !cleanRoot.includes("/") ? "\\" : "/";
+  const normalizedRel = sep === "\\" ? cleanRel.replaceAll("/", "\\") : cleanRel;
+  return `${cleanRoot}${sep}${normalizedRel}`;
+}
+
 const state = {
   sideTab: "home", // home | gentle | migrate | git_ssh | skills | accounts
   platformOs: "macos",
+  shellName: "zsh",
   orchTuneOpen: false,
   workspaceRoot: null,
   workspaceFiles: [],
@@ -840,8 +862,8 @@ async function restartPty(cwd, sshTarget) {
   document.getElementById("term-label").textContent = sshTarget
     ? `ssh ${sshTarget}`
     : cwd
-      ? `zsh · ${cwd.split("/").pop()}`
-      : "zsh local";
+      ? `${state.shellName} · ${pathBaseName(cwd) || cwd}`
+      : `${state.shellName} local`;
 }
 
 function setSidebarTab(tab) {
@@ -1604,7 +1626,7 @@ function renderLeftSidebar() {
                   <span class="muted-xs">${c.message_count} msgs</span>
                 </div>
                 <div class="conv-title">${escapeHtml(c.title)}</div>
-                <span class="muted-xs">${escapeHtml(c.project_path ? c.project_path.split("/").pop() : "Sin proyecto")}</span>
+                <span class="muted-xs">${escapeHtml(c.project_path ? pathBaseName(c.project_path) || c.project_path : "Sin proyecto")}</span>
                 <div class="row-gap">
                   <button class="btn-xs" data-load-conv="${escapeHtml(c.id)}" data-load-src="${escapeHtml(c.source)}" type="button">Cargar contexto</button>
                   <button class="btn-xs" data-exp-conv="${escapeHtml(c.id)}" data-exp-src="${escapeHtml(c.source)}" data-exp-title="${escapeHtml(c.title)}" type="button">Exportar</button>
@@ -1890,7 +1912,8 @@ function renderLeftSidebar() {
         await openRightPane("terminal");
         if (state.ptyId) {
           setTimeout(() => {
-            invoke("pty_write", { id: state.ptyId, data: `${cmd}\n` });
+            const eol = state.platformOs === "windows" ? "\r\n" : "\n";
+            invoke("pty_write", { id: state.ptyId, data: `${cmd}${eol}` });
           }, 250);
         }
       });
@@ -1930,7 +1953,13 @@ function renderLeftSidebar() {
         if (gem) await invoke("save_provider_key", { provider: "gemini", key: gem });
         if (ghPat) await invoke("github_token_login", { token: ghPat });
         await refreshDiscoveryAndAuth();
-        showToast("Llaves opcionales guardadas en Keychain");
+        showToast(
+          state.platformOs === "macos"
+            ? "Llaves opcionales guardadas en Keychain"
+            : state.platformOs === "windows"
+              ? "Llaves opcionales cifradas con Windows DPAPI"
+              : "Llaves opcionales guardadas"
+        );
       } catch (err) {
         showToast(String(err), true);
       }
@@ -1996,7 +2025,7 @@ function openProjectConfigModal() {
 
   dialog.innerHTML = `
     <div class="modal-head">
-      <strong>Proyecto: ${escapeHtml(state.workspaceRoot.split("/").pop())}</strong>
+      <strong>Proyecto: ${escapeHtml(pathBaseName(state.workspaceRoot) || state.workspaceRoot)}</strong>
       <button id="pc-close" class="icon-btn" type="button">✕</button>
     </div>
     <div class="modal-body">
@@ -2350,11 +2379,11 @@ function renderMessagesIntoContainer(box, emptyHtml) {
       const ed = m?.edits?.[Number(btn.dataset.applyIdx)];
       if (!ed) return;
       const targetPath =
-        ed.path.startsWith("/") || !state.workspaceRoot
+        isAbsolutePath(ed.path) || !state.workspaceRoot
           ? ed.path
-          : `${state.workspaceRoot}/${ed.path}`;
+          : joinFsPath(state.workspaceRoot, ed.path);
       await invoke("write_text_file", { path: targetPath, content: ed.content });
-      await openFileInTab(targetPath, targetPath.split(/[\\/]/).pop());
+      await openFileInTab(targetPath, pathBaseName(targetPath));
       showToast(`Aplicado en ${ed.path}`);
     });
   });
@@ -2706,11 +2735,64 @@ async function init() {
     document.documentElement.dataset.os = "macos";
   }
 
+  try {
+    state.shellName = await invoke("get_default_shell_name");
+  } catch {
+    state.shellName =
+      state.platformOs === "windows" ? "PowerShell" : state.platformOs === "macos" ? "zsh" : "bash";
+  }
+
+  if (state.platformOs !== "macos") {
+    document.querySelectorAll("[title]").forEach((el) => {
+      const t = el.getAttribute("title");
+      if (t && t.includes("⌘")) {
+        el.setAttribute("title", t.replaceAll("⌘", "Ctrl+"));
+      }
+    });
+    const termLabelEl = document.getElementById("term-label");
+    if (termLabelEl && termLabelEl.textContent === "shell local") {
+      termLabelEl.textContent = `${state.shellName} local`;
+    }
+  }
+
+  const syncMaxState = (isMax) => {
+    const maximized = Boolean(isMax);
+    document.documentElement.classList.toggle("is-maximized", maximized);
+    const maxBtn = document.querySelector('[data-win-act="max"]');
+    if (maxBtn) {
+      maxBtn.textContent = maximized ? "❐" : "□";
+      maxBtn.setAttribute("title", maximized ? "Restaurar" : "Maximizar");
+    }
+  };
+
+  if (state.platformOs !== "macos") {
+    invoke("win_is_maximized").then(syncMaxState).catch(() => {});
+    let maxSyncTimer = null;
+    window.addEventListener("resize", () => {
+      clearTimeout(maxSyncTimer);
+      maxSyncTimer = setTimeout(() => {
+        invoke("win_is_maximized").then(syncMaxState).catch(() => {});
+      }, 120);
+    });
+    document.querySelector(".header[data-tauri-drag-region]")?.addEventListener("dblclick", (e) => {
+      const shouldToggle = window.OrchestaCore?.shouldHandleHeaderDblClickMaximize
+        ? window.OrchestaCore.shouldHandleHeaderDblClickMaximize(e.target)
+        : Boolean(
+            e.target &&
+              typeof e.target.hasAttribute === "function" &&
+              !e.target.hasAttribute("data-tauri-drag-region") &&
+              !e.target.closest("button, input, select, textarea, a, .chip-btn, .win-controls")
+          );
+      if (!shouldToggle) return;
+      invoke("win_toggle_maximize").then(syncMaxState).catch(() => {});
+    });
+  }
+
   document.querySelectorAll("[data-win-act]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const act = btn.dataset.winAct;
       if (act === "min") invoke("win_minimize");
-      else if (act === "max") invoke("win_toggle_maximize");
+      else if (act === "max") invoke("win_toggle_maximize").then(syncMaxState).catch(() => {});
       else if (act === "close") invoke("win_close");
     });
   });
@@ -2758,14 +2840,18 @@ async function init() {
     const tab = state.tabs.find((t) => t.id === state.activeTabId);
     if (!tab) return;
     const rawRel = tab.name || "snippet.txt";
-    const targetPath = state.workspaceRoot ? `${state.workspaceRoot}/${rawRel}` : rawRel;
-    if (!targetPath.startsWith("/") && !/^[A-Za-z]:/.test(targetPath)) {
+    const targetPath = isAbsolutePath(rawRel)
+      ? rawRel
+      : state.workspaceRoot
+        ? joinFsPath(state.workspaceRoot, rawRel)
+        : rawRel;
+    if (!isAbsolutePath(targetPath)) {
       showToast("Abre una carpeta de proyecto primero para guardar el archivo.", true);
       return;
     }
     try {
       await invoke("write_text_file", { path: targetPath, content: tab.content });
-      await openFileInTab(targetPath, rawRel.split(/[\\/]/).pop());
+      await openFileInTab(targetPath, pathBaseName(rawRel));
       showToast(`Guardado en ${rawRel}`);
     } catch (err) {
       showToast(String(err), true);

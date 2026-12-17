@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Instant;
 use tauri::AppHandle;
 
@@ -49,6 +49,7 @@ fn ssh_bin() -> String {
     crate::discovery::which_cli("ssh").unwrap_or_else(|| "ssh".to_string())
 }
 
+#[cfg(not(target_os = "windows"))]
 fn mux_control_path() -> String {
     if let Some(dir) = crate::workspace::app_data_dir() {
         let _ = fs::create_dir_all(&dir);
@@ -89,7 +90,8 @@ pub fn parse_ssh_config_text(text: &str) -> Vec<SshHostEntry> {
                 current = Some(SshHostEntry {
                     alias: first_alias.clone(),
                     hostname: first_alias,
-                    user: std::env::var("USER").unwrap_or_else(|_| "root".to_string()),
+                    user: crate::platform::default_user_env()
+                        .unwrap_or_else(|| "root".to_string()),
                     port: 22,
                     identity_file: None,
                     source: "ssh_config".to_string(),
@@ -189,6 +191,7 @@ pub fn shell_quote(s: &str) -> String {
 }
 
 fn base_ssh_args() -> Vec<String> {
+    #[allow(unused_mut)]
     let mut args = vec![
         "-o".into(),
         "BatchMode=yes".into(),
@@ -266,7 +269,9 @@ pub fn ssh_test_connection(app: &AppHandle, target: &str) -> SshTestResult {
         }
     };
 
-    let out = Command::new(ssh_bin()).args(&args).output();
+    let out = crate::platform::sync_command(&ssh_bin(), &[])
+        .args(&args)
+        .output();
     let latency_ms = started.elapsed().as_millis() as u64;
 
     match out {
@@ -324,7 +329,7 @@ pub fn ssh_list_dir(target: &str, remote_path: &str) -> Result<Vec<RemoteFsEntry
 
     let args = build_ssh_cmd_args(target, &script)?;
 
-    let out = Command::new(ssh_bin())
+    let out = crate::platform::sync_command(&ssh_bin(), &[])
         .args(&args)
         .output()
         .map_err(|e| format!("Error ejecutando ssh: {e}"))?;
@@ -368,7 +373,7 @@ pub fn ssh_read_file(target: &str, remote_path: &str) -> Result<String, String> 
     let cmd = format!("head -c 4194304 -- {quoted}");
     let args = build_ssh_cmd_args(target, &cmd)?;
 
-    let out = Command::new(ssh_bin())
+    let out = crate::platform::sync_command(&ssh_bin(), &[])
         .args(&args)
         .output()
         .map_err(|e| format!("Error leyendo remoto: {e}"))?;
@@ -389,7 +394,7 @@ pub fn ssh_write_file(
     let cmd = format!("cat > {quoted}");
     let args = build_ssh_cmd_args(target, &cmd)?;
 
-    let mut child = Command::new(ssh_bin())
+    let mut child = crate::platform::sync_command(&ssh_bin(), &[])
         .args(&args)
         .stdin(Stdio::piped())
         .stderr(Stdio::piped())
@@ -429,7 +434,7 @@ pub fn ssh_exec(app: &AppHandle, target: &str, command: &str) -> Result<SshExecR
     emit_log(app, "info", "ssh", format!("[{target}] $ {command}"));
     let args = build_ssh_cmd_args(target, command)?;
 
-    let out = Command::new(ssh_bin())
+    let out = crate::platform::sync_command(&ssh_bin(), &[])
         .args(&args)
         .output()
         .map_err(|e| format!("Error ejecutando ssh: {e}"))?;
