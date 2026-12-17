@@ -1,4 +1,65 @@
 document.addEventListener("DOMContentLoaded", () => {
+  const THEME_KEY = "orchestadex-theme";
+  const themeBtn = document.getElementById("btn-theme-toggle");
+  const themeLabel = document.getElementById("theme-label");
+  const metaScheme = document.getElementById("meta-color-scheme");
+
+  const applyTheme = (rawTheme, persist = false) => {
+    const isDark = rawTheme !== "light";
+    const theme = isDark ? "dark" : "light";
+
+    document.documentElement.setAttribute("data-theme", theme);
+    if (metaScheme) {
+      metaScheme.setAttribute("content", theme);
+    }
+
+    if (themeBtn) {
+      themeBtn.setAttribute("aria-pressed", String(isDark));
+      themeBtn.setAttribute(
+        "aria-label",
+        isDark
+          ? "Modo oscuro activo. Cambiar a modo claro"
+          : "Modo claro activo. Cambiar a modo oscuro"
+      );
+      themeBtn.setAttribute(
+        "title",
+        isDark
+          ? "Modo oscuro activo (clic para modo claro)"
+          : "Modo claro activo (clic para modo oscuro)"
+      );
+    }
+
+    if (themeLabel) {
+      themeLabel.textContent = isDark ? "Oscuro" : "Claro";
+    }
+
+    if (persist) {
+      try {
+        localStorage.setItem(THEME_KEY, theme);
+      } catch {
+        // Ignore storage errors in private mode
+      }
+    }
+  };
+
+  let initialTheme = document.documentElement.getAttribute("data-theme") || "dark";
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === "light" || saved === "dark") {
+      initialTheme = saved;
+    } else {
+      initialTheme = "dark";
+    }
+  } catch {
+    initialTheme = "dark";
+  }
+  applyTheme(initialTheme, false);
+
+  themeBtn?.addEventListener("click", () => {
+    const current = document.documentElement.getAttribute("data-theme") || "dark";
+    applyTheme(current === "dark" ? "light" : "dark", true);
+  });
+
   const filterBtns = Array.from(document.querySelectorAll(".filter-btn[data-filter]"));
   const rows = Array.from(document.querySelectorAll(".comp-table tbody tr"));
   const statusEl = document.getElementById("filter-status");
