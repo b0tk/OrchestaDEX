@@ -29,7 +29,7 @@
   - Combina modelos distintos por rol (`Planner`, `Executor`, `Reviewer`) con presets listos (`Neon + Claude`, `Full Neon`, `Híbrido Local`) o selección manual por proyecto.
 - **Inicio de sesión por navegador (sin exigir API keys):**
   - Autenticación por navegador para **Claude**, **ChatGPT**, **Google / Gemini** y **GitHub** (con detección de Node.js/CLIs y modal de respaldo con URL/código copiable).
-  - API keys opcionales almacenadas de forma segura en **macOS Keychain** (o archivo con permisos `0600` en Linux/Windows).
+  - API keys opcionales almacenadas de forma segura en **macOS Keychain** (o archivo con permisos `0600` en Linux y **Windows DPAPI** cifrado por usuario en Windows).
 - **Modelos Locales y Red LAN:**
   - Auto-descubrimiento de **Ollama** (`:11434`) y servidores compatibles con **OpenAI** (LM Studio `:1234`, llama.cpp `:8080`, vLLM `:8000`) en localhost, hosts LAN configurados o IPs de `~/.ssh/config`.
 - **Historial persistente y Migración:**
@@ -108,6 +108,13 @@ npm run build
 ```
 
 > **Nota para macOS (builds sin certificado Apple Developer):** los paquetes compilados localmente usan firma ad-hoc (`codesign --force --deep --sign -`). Al abrirlo en otro Mac, haz **clic derecho → Abrir** la primera vez para autorizarlo en Gatekeeper. En Macs Apple Silicon requiere **Rosetta 2** si se compila como binario `x86_64`.
+
+---
+
+## Contribuidores
+
+- **[Claudio Perez](https://github.com/b0tk)** (`@b0tk`) — autor original y mantenedor.
+- **[MauJara](https://github.com/ElNidea)** (`@ElNidea`) — soporte y experiencia nativa para Windows ([#5](https://github.com/b0tk/OrchestaDEX/pull/5)): módulo `platform/` aislado por SO, credenciales cifradas con DPAPI, terminal PTY con PowerShell/ConPTY, Mica/Acrylic, instalador `.msi` y ejecución sin consolas parpadeantes.
 
 ---
 
