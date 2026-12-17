@@ -603,7 +603,9 @@ async fn stream_cli_lines_with_stdin(
         child.stdin.take().map(|mut si| {
             tokio::spawn(async move {
                 let _ = si.write_all(payload.as_bytes()).await;
+                let _ = si.flush().await;
                 let _ = si.shutdown().await;
+                drop(si);
             })
         })
     });
@@ -741,13 +743,23 @@ async fn stream_gemini_cli(
 
     #[cfg(target_os = "windows")]
     {
-        let mut args = vec!["-p", "Follow the instructions provided via stdin."];
-        if !model.trim().is_empty() && model != "default" {
-            args.push("-m");
-            args.push(model);
+        if combined.len() <= 24_000 {
+            let mut args = vec!["-p", combined.as_str()];
+            if !model.trim().is_empty() && model != "default" {
+                args.push("-m");
+                args.push(model);
+            }
+            let cmd = build_async_cli_command(&bin, &args);
+            stream_cli_lines(app, run_id, stage, cmd, "Gemini").await
+        } else {
+            let mut args = vec!["-p", ""];
+            if !model.trim().is_empty() && model != "default" {
+                args.push("-m");
+                args.push(model);
+            }
+            let cmd = build_async_cli_command(&bin, &args);
+            stream_cli_lines_with_stdin(app, run_id, stage, cmd, "Gemini", Some(combined)).await
         }
-        let cmd = build_async_cli_command(&bin, &args);
-        stream_cli_lines_with_stdin(app, run_id, stage, cmd, "Gemini", Some(combined)).await
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -782,26 +794,42 @@ async fn stream_agy_cli(
 
     #[cfg(target_os = "windows")]
     {
-        let use_stdin = combined.len() > 24_000;
-        let mut args = vec![
-            "-p",
-            if use_stdin {
-                "Follow the instructions provided via stdin."
-            } else {
-                combined.as_str()
-            },
-            "--output-format",
-            "text",
-            "--disable-slash-commands",
-        ];
-        if !resolved_model.trim().is_empty() && resolved_model != "default" {
-            args.push("--model");
-            args.push(resolved_model.as_str());
-        }
-        let cmd = build_async_cli_command(&bin, &args);
-        let stdin_data = use_stdin.then_some(combined);
-        stream_cli_lines_with_stdin(app, run_id, stage, cmd, "Gemini / Antigravity", stdin_data)
+        if combined.len() <= 24_000 {
+            let mut args = vec![
+                "-p",
+                combined.as_str(),
+                "--output-format",
+                "text",
+                "--disable-slash-commands",
+            ];
+            if !resolved_model.trim().is_empty() && resolved_model != "default" {
+                args.push("--model");
+                args.push(resolved_model.as_str());
+            }
+            let cmd = build_async_cli_command(&bin, &args);
+            stream_cli_lines(app, run_id, stage, cmd, "Gemini / Antigravity").await
+        } else {
+            let mut args = vec![
+                "-p",
+                "--output-format",
+                "text",
+                "--disable-slash-commands",
+            ];
+            if !resolved_model.trim().is_empty() && resolved_model != "default" {
+                args.push("--model");
+                args.push(resolved_model.as_str());
+            }
+            let cmd = build_async_cli_command(&bin, &args);
+            stream_cli_lines_with_stdin(
+                app,
+                run_id,
+                stage,
+                cmd,
+                "Gemini / Antigravity",
+                Some(combined),
+            )
             .await
+        }
     }
     #[cfg(not(target_os = "windows"))]
     {
