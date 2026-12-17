@@ -84,7 +84,7 @@ jobs:
           rm -f "$DMG"
           hdiutil create -volname "OrchestaDex" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
           rm -rf "$STAGE"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: orchestadex-${{ matrix.name }}
           path: |
