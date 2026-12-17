@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💬 Preguntas y discusión
+    url: https://github.com/b0tk/OrchestaDEX/discussions
+    about: Dudas de uso, ideas y conversación con la comunidad.
+  - name: 🔒 Vulnerabilidad de seguridad
+    url: https://github.com/b0tk/OrchestaDEX/security/advisories/new
+    about: Repórtala en privado, no en un issue público.

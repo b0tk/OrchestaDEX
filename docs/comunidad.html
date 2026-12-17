@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta id="meta-color-scheme" name="color-scheme" content="dark light" />
+    <title>Comunidad, contribución y uso de IA — OrchestaDex</title>
+    <meta
+      name="description"
+      content="Cómo contribuir a OrchestaDex, reportar bugs para verificarlos en público y qué partes del código se desarrollaron con asistencia de IA."
+    />
+    <link rel="canonical" href="https://b0tk.github.io/OrchestaDEX/comunidad.html" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="OrchestaDex" />
+    <meta property="og:title" content="OrchestaDex — Orquestador Multi-IA en Rust + Tauri" />
+    <meta property="og:description" content="Combina Claude, ChatGPT, Gemini y modelos locales (Ollama/LAN) en un solo pipeline. macOS, Windows y Linux." />
+    <meta property="og:url" content="https://b0tk.github.io/OrchestaDEX/comunidad.html" />
+    <meta property="og:image" content="https://b0tk.github.io/OrchestaDEX/assets/social-preview.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="keywords" content="orquestador IA, multi-IA, Claude, ChatGPT, Gemini, Ollama, LLM local, Tauri, Rust, agentes, desktop app" />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("orchestadex-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          }
+        } catch (e) {}
+        document.documentElement.setAttribute("data-theme", theme);
+      })();
+    </script>
+    <link rel="icon" type="image/gif" href="./assets/orchestadex-logo.gif" />
+    <link rel="alternate icon" type="image/x-icon" href="./assets/icon.ico" />
+    <link rel="apple-touch-icon" href="./assets/orchestadex-logo-static.png" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#contenido">Saltar al contenido principal</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand-link" href="./index.html">
+          <span class="app-icon app-icon--sm" aria-hidden="true">
+            <picture>
+              <source
+                srcset="./assets/orchestadex-logo-static.png"
+                media="(prefers-reduced-motion: reduce)"
+              />
+              <img
+                src="./assets/orchestadex-logo.gif"
+                alt=""
+                width="30"
+                height="30"
+                class="app-icon-img"
+              />
+            </picture>
+          </span>
+          <span class="brand-text">Orchesta<span class="brand-accent">Dex</span></span>
+        </a>
+        <nav aria-label="Principal" class="main-nav">
+          <ul role="list">
+            <li><a href="./index.html#comparativa">Comparativa</a></li>
+            <li><a href="./index.html#ventajas-desventajas">Ventajas y desventajas</a></li>
+            <li><a href="./index.html#cuando-elegir">Cuándo elegir cada uno</a></li>
+            <li><a href="./index.html#licencia">Licencia</a></li>
+            <li><a href="./guia.html">Guía</a></li>
+            <li><a href="./comunidad.html">Comunidad e IA</a></li>
+          </ul>
+        </nav>
+        <div class="header-actions">
+          <button
+            id="btn-theme-toggle"
+            class="theme-toggle"
+            type="button"
+            aria-pressed="true"
+            aria-label="Modo oscuro activo. Cambiar a modo claro"
+            title="Cambiar entre modo oscuro y modo claro"
+          >
+            <svg
+              class="theme-icon theme-icon--moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+            <svg
+              class="theme-icon theme-icon--sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+            </svg>
+            <span id="theme-label" class="theme-label">Oscuro</span>
+          </button>
+          <a
+            class="btn-outline"
+            href="https://github.com/b0tk/OrchestaDEX"
+            target="_blank"
+            rel="noopener noreferrer"
+            >GitHub</a
+          >
+        </div>
+      </div>
+    </header>
+
+    <main id="contenido" tabindex="-1">
+      <section class="section">
+        <div class="container">
+          <div class="section-head">
+            <h1>Comunidad, contribución y uso de IA</h1>
+            <p class="section-desc">OrchestaDex es un proyecto abierto (no comercial) mantenido por personas y desarrollado con ayuda de IAs. Así puedes participar.</p>
+          </div>
+
+          <div class="panel">
+            <h2>Transparencia sobre el uso de IA</h2>
+            <p>Una parte importante del código se generó o refactorizó con <strong>asistentes de programación de IA</strong>, y después lo revisaron los mantenedores. Las IAs son herramientas, no autoras: las personas responsables del código son los mantenedores.</p>
+            <ul class="clean-list">
+              <li><strong>Con asistencia de IA:</strong> el runtime de Node.js, los logins y el actualizador, la IA directa y la selección por tokens, el CI de releases, y los módulos de la línea 0.4 (xtool, equipos enlazados, control remoto, CLI de Linux).</li>
+              <li><strong>Escrito por personas:</strong> el diseño del producto y la arquitectura (<code>@b0tk</code>) y el soporte nativo para Windows (<code>@ElNidea</code>).</li>
+              <li><strong>Zonas que conviene auditar:</strong> credenciales, criptografía entre equipos, ejecución de comandos y el actualizador.</li>
+            </ul>
+            <p><a class="btn-secondary" href="https://github.com/b0tk/OrchestaDEX/blob/main/AI_DISCLOSURE.md" target="_blank" rel="noopener noreferrer">Leer el detalle completo (AI_DISCLOSURE.md)</a></p>
+          </div>
+
+          <div class="panel">
+            <h2>Reporta bugs: se verifican en público</h2>
+            <p>Como parte del código viene de IAs, <strong>cada bug reportado cuenta</strong>. Los reportes se etiquetan como <code>needs-verification</code> hasta que alguien los reproduce, y como <code>ai-generated</code> cuando el fallo está en código asistido por IA.</p>
+            <p><a class="btn-primary" href="https://github.com/b0tk/OrchestaDEX/issues/new/choose" target="_blank" rel="noopener noreferrer">Reportar un bug</a>
+            <a class="btn-secondary" href="https://github.com/b0tk/OrchestaDEX/labels/needs-verification" target="_blank" rel="noopener noreferrer">Ayudar a verificar</a></p>
+            <p>Si es una <strong>vulnerabilidad de seguridad</strong>, repórtala en privado: <a href="https://github.com/b0tk/OrchestaDEX/security/advisories/new" target="_blank" rel="noopener noreferrer">Security → Report a vulnerability</a>.</p>
+          </div>
+
+          <div class="panel">
+            <h2>Contribuye con código</h2>
+            <ul class="clean-list">
+              <li>Haz un fork, crea una rama <code>fix/…</code> o <code>feat/…</code> y abre un PR contra <code>main</code> (estable) o <code>beta</code> (línea 0.4).</li>
+              <li>Los PRs ejecutan los tests de JS y Rust de forma automática.</li>
+              <li>Se aceptan PRs hechos con IA si lo indicas en la plantilla y has revisado y probado el código.</li>
+            </ul>
+            <p><a class="btn-secondary" href="https://github.com/b0tk/OrchestaDEX/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Guía de contribución</a>
+            <a class="btn-secondary" href="https://github.com/b0tk/OrchestaDEX/blob/main/CODE_OF_CONDUCT.md" target="_blank" rel="noopener noreferrer">Código de conducta</a></p>
+          </div>
+
+          <div class="panel">
+            <h2>Equipo</h2>
+            <ul class="clean-list">
+              <li><a href="https://github.com/b0tk" target="_blank" rel="noopener noreferrer">Claudio Perez (<code>@b0tk</code>)</a>: autor original y mantenedor.</li>
+              <li><a href="https://github.com/ElNidea" target="_blank" rel="noopener noreferrer">MauJara (<code>@ElNidea</code>)</a>: soporte y experiencia nativa para Windows.</li>
+            </ul>
+            <p>¿Te gusta el proyecto? <a href="https://github.com/b0tk/OrchestaDEX" target="_blank" rel="noopener noreferrer">Dale una ⭐ en GitHub</a> y compártelo: así llega a más gente.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <p>
+          <strong>OrchestaDex</strong> · Proyecto original por Claudio Perez (<code>b0tk</code>) · Uso estrictamente no comercial.
+        </p>
+        <p>
+          Contribuidores:
+          <a href="https://github.com/ElNidea" target="_blank" rel="noopener noreferrer">MauJara (<code>@ElNidea</code>)</a>
+          — soporte y experiencia nativa para Windows.
+        </p>
+        <p>
+          <a href="https://github.com/b0tk/OrchestaDEX" target="_blank" rel="noopener noreferrer">Repositorio en GitHub</a>
+          ·
+          <a href="https://github.com/b0tk/OrchestaDEX/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Licencia</a>
+          ·
+          <a href="./guia.html">Guía</a>
+          ·
+          <a href="./comunidad.html">Comunidad y uso de IA</a>
+        </p>
+        <p class="footer-note">
+          Desarrollado con asistencia de IA y revisado por personas.
+          <a href="https://github.com/b0tk/OrchestaDEX/issues/new/choose" target="_blank" rel="noopener noreferrer">¿Encontraste un bug? Repórtalo</a>.
+        </p>
+      </div>
+    </footer>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>

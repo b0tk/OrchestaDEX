@@ -1,0 +1,77 @@
+name: "🐞 Reporte de bug"
+description: Algo no funciona como debería.
+title: "[Bug]: "
+labels: ["bug", "needs-verification"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por reportarlo. Parte del código de OrchestaDex se escribió con asistencia de IA ([AI_DISCLOSURE.md](https://github.com/b0tk/OrchestaDEX/blob/main/AI_DISCLOSURE.md)), así que cada bug publicado ayuda a verificarlo y corregirlo.
+        **Si es una vulnerabilidad de seguridad, no la publiques aquí:** usa [SECURITY.md](https://github.com/b0tk/OrchestaDEX/blob/main/SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: Versión de OrchestaDex
+      placeholder: "0.3.3 / 0.4.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Sistema operativo
+      options:
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Windows
+        - Linux (.deb)
+        - Linux (AppImage)
+        - Linux (CLI)
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Área afectada
+      options:
+        - Login / credenciales
+        - Orquestador / proveedores de IA
+        - Modelos locales / LAN / Ollama
+        - Terminal / SSH
+        - Editor / interfaz
+        - Actualizador / instalación
+        - Equipos enlazados / control remoto / xtool
+        - Otra
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: ¿Qué pasó?
+      description: Lo que esperabas y lo que ocurrió en realidad.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos para reproducirlo
+      placeholder: |
+        1. Abrir...
+        2. Pulsar...
+        3. Ver error...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs o capturas
+      description: Pega los logs relevantes (panel Logs de la app). Quita tokens y datos privados.
+      render: shell
+  - type: dropdown
+    id: ai
+    attributes:
+      label: ¿Crees que está en código asistido por IA?
+      description: Consulta la tabla de AI_DISCLOSURE.md. Si no lo sabes, deja "No lo sé".
+      options:
+        - No lo sé
+        - Sí
+        - No
