@@ -47,6 +47,82 @@ fn compose_system_prompt(
     parts.join("\n\n")
 }
 
+/// Proyecto de cada ejecución, para lanzar las CLIs dentro de esa carpeta.
+static RUN_ROOTS: std::sync::OnceLock<Mutex<HashMap<String, String>>> = std::sync::OnceLock::new();
+
+fn run_roots() -> &'static Mutex<HashMap<String, String>> {
+    RUN_ROOTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Registra el proyecto de una ejecución y lo olvida al terminar (Drop).
+struct RunRootGuard(String);
+
+impl RunRootGuard {
+    fn new(run_id: &str, root: Option<&str>) -> Self {
+        if let Some(r) = root.filter(|r| std::path::Path::new(r).is_dir()) {
+            run_roots()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(run_id.to_string(), r.to_string());
+        }
+        Self(run_id.to_string())
+    }
+}
+
+impl Drop for RunRootGuard {
+    fn drop(&mut self) {
+        run_roots()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.0);
+    }
+}
+
+pub fn access_mode() -> odx_core::settings::AccessMode {
+    odx_core::settings::load().access_mode
+}
+
+/// Instrucciones según el modo de acceso (Turbo / Cauteloso).
+pub fn access_mode_prompt(mode: odx_core::settings::AccessMode) -> &'static str {
+    match mode {
+        odx_core::settings::AccessMode::Turbo => "[Modo Turbo · acceso completo] Tienes acceso completo a este computador y al proyecto. Completa la tarea de principio a fin sin pedir confirmación: crea o modifica los archivos necesarios (directamente o con bloques <<<FILE:ruta/relativa>>> ... <<<END>>> con el contenido completo) y ejecuta lo que haga falta. Al final entrega una sección \"## Resumen\" con los archivos cambiados, comandos ejecutados y el resultado.",
+        odx_core::settings::AccessMode::Cauteloso => "[Modo Cauteloso] No modifiques archivos directamente. Propón cada cambio en un bloque separado <<<FILE:ruta/relativa>>> (contenido completo del archivo) <<<END>>> para que la persona apruebe o rechace cada uno. Termina con una sección \"## Resumen\".",
+    }
+}
+
+fn with_access_mode(system: String) -> String {
+    let block = access_mode_prompt(access_mode());
+    if system.trim().is_empty() {
+        block.to_string()
+    } else {
+        format!("{system}\n\n{block}")
+    }
+}
+
+/// Aplica el modo de acceso a una CLI: carpeta del proyecto y, en Turbo,
+/// los permisos completos de cada herramienta.
+fn apply_access(cmd: &mut tokio::process::Command, cli: &str, run_id: &str) {
+    if let Some(root) = run_roots()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(run_id)
+        .cloned()
+    {
+        cmd.current_dir(root);
+    }
+    if access_mode() == odx_core::settings::AccessMode::Turbo {
+        match cli {
+            "claude" => {
+                cmd.arg("--dangerously-skip-permissions");
+            }
+            "gemini" => {
+                cmd.arg("--yolo");
+            }
+            _ => {}
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub struct ModelTarget {
     pub provider: String, // claude_cli | codex_cli | gemini_cli | agy_cli | anthropic | gemini | openai | ollama | local_openai
@@ -241,11 +317,12 @@ impl AiManager {
             guard.insert(run_id.clone(), tx);
         }
 
-        let full_system = if lite {
+        let _root_guard = RunRootGuard::new(&run_id, project_root.as_deref());
+        let full_system = with_access_mode(if lite {
             compose_lite_system_prompt(&system_context)
         } else {
             compose_system_prompt(&system_context, Some("chat"), project_root.as_deref())
-        };
+        });
 
         emit_log(
             &app,
@@ -316,7 +393,8 @@ impl AiManager {
             guard.insert(run_id.clone(), tx);
         }
 
-        let base_sys = system_context;
+        let _root_guard = RunRootGuard::new(&run_id, project_root.as_deref());
+        let base_sys = with_access_mode(system_context);
 
         // Stage 1: Planner
         emit_chunk(&app, &run_id, "planner", "", false, None);
@@ -641,6 +719,7 @@ async fn stream_claude_cli(
     }
     let mut cmd = build_async_cli_command(&bin, &args);
     cmd.env_remove("CLAUDECODE");
+    apply_access(&mut cmd, "claude", run_id);
     stream_cli_lines(app, run_id, stage, cmd, "Claude").await
 }
 
@@ -662,8 +741,12 @@ async fn stream_codex_cli(
         args.push("-m");
         args.push(model);
     }
+    if access_mode() == odx_core::settings::AccessMode::Turbo {
+        args.push("--dangerously-bypass-approvals-and-sandbox");
+    }
     args.push(combined.as_str());
-    let cmd = build_async_cli_command(&bin, &args);
+    let mut cmd = build_async_cli_command(&bin, &args);
+    apply_access(&mut cmd, "codex-cwd", run_id);
     stream_cli_lines(app, run_id, stage, cmd, "ChatGPT / Codex").await
 }
 
@@ -686,7 +769,8 @@ async fn stream_gemini_cli(
         args.push("-m");
         args.push(model);
     }
-    let cmd = build_async_cli_command(&bin, &args);
+    let mut cmd = build_async_cli_command(&bin, &args);
+    apply_access(&mut cmd, "gemini", run_id);
     stream_cli_lines(app, run_id, stage, cmd, "Gemini").await
 }
 
@@ -720,7 +804,8 @@ async fn stream_agy_cli(
         args.push("--model");
         args.push(resolved_model.as_str());
     }
-    let cmd = build_async_cli_command(&bin, &args);
+    let mut cmd = build_async_cli_command(&bin, &args);
+    apply_access(&mut cmd, "agy", run_id);
     stream_cli_lines(app, run_id, stage, cmd, "Gemini / Antigravity").await
 }
 

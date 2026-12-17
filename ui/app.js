@@ -1693,6 +1693,10 @@ function renderLeftSidebar() {
         openExportModal(btn.dataset.expSrc, btn.dataset.expConv, btn.dataset.expTitle);
       });
     });
+  } else if (state.sideTab === "xtool") {
+    renderXtoolSide(body);
+  } else if (state.sideTab === "devices") {
+    renderDevicesSide(body);
   } else if (state.sideTab === "accounts") {
     const cl = state.auth?.claude;
     const cg = state.auth?.chatgpt;
@@ -2293,7 +2297,7 @@ function renderTurnHtml(m, idx) {
         </details>
         <div class="ai-prose">${proseHtml}</div>
         ${reviewHtml}
-        ${renderFileEditCards(m.edits, idx)}
+        ${renderFileEditCards(m.edits, idx)}${typeof renderRunSummary === "function" ? renderRunSummary(m) : ""}
         ${
           info.primaryText
             ? `<div class="ai-foot"><button class="btn-xs" data-copy-msg="${idx}" type="button">Copiar respuesta</button></div>`
@@ -2319,7 +2323,7 @@ function renderTurnHtml(m, idx) {
         ${timeHtml}
       </div>
       <div class="ai-prose">${proseHtml}</div>
-      ${renderFileEditCards(m.edits, idx)}
+      ${renderFileEditCards(m.edits, idx)}${typeof renderRunSummary === "function" ? renderRunSummary(m) : ""}
       ${
         cleanText
           ? `<div class="ai-foot"><button class="btn-xs" data-copy-msg="${idx}" type="button">Copiar</button></div>`
@@ -2496,6 +2500,7 @@ async function sendChatOrOrchestrate(inputId = "chat-input") {
 
   const lite = state.chatMode === "chat" && isFastDirect();
   const sysCtx = buildSystemContext({ lite });
+  if (typeof v040BeforeRun === "function") await v040BeforeRun(runId);
 
   try {
     if (state.chatMode === "chat") {
@@ -2573,6 +2578,7 @@ async function sendChatOrOrchestrate(inputId = "chat-input") {
   } catch (err) {
     showToast(String(err), true);
   } finally {
+    if (typeof v040AfterRun === "function") await v040AfterRun(runId).catch(() => {});
     state.activeRunId = null;
     document.body.classList.remove("ai-busy");
     document.getElementById("btn-ai-stop")?.classList.add("hidden");
@@ -2600,6 +2606,9 @@ function openCommandPalette(initialPrefix = "") {
     { label: "> Configurar Proyecto (Skills y Orquestador)", run: () => openProjectConfigModal() },
     { label: "> Migrar / Exportar Claude o Antigravity", run: () => setSidebarTab("migrate") },
     { label: "> Iniciar sesión (Navegador)", run: () => setSidebarTab("accounts") },
+    { label: "> Equipos enlazados y teléfono", run: () => setSidebarTab("devices") },
+    { label: "> Apps para iPhone (xtool)", run: () => setSidebarTab("xtool") },
+    { label: "> Cambiar modo Turbo / Cauteloso", run: () => setAccessMode(v040.mode === "turbo" ? "cauteloso" : "turbo") },
   ];
 
   const renderPalette = () => {
@@ -2941,6 +2950,8 @@ async function init() {
         msg.edits = ev.payload.edits;
         renderChatMessages();
         persistActiveConversation().catch(() => {});
+        // 0.4: Turbo aplica todo; Cauteloso pregunta cambio por cambio.
+        if (typeof v040HandleEdits === "function") v040HandleEdits(msg, ev.payload.edits);
         if (ev.payload.edits?.length) {
           const first = ev.payload.edits[0];
           openGeneratedArtifactInEditor({
@@ -3020,6 +3031,7 @@ async function init() {
     })
     .catch(() => {});
   checkForUpdates(false).catch(() => {});
+  if (typeof v040Init === "function") v040Init().catch(() => {});
   await refreshDiscoveryAndAuth();
 }
 

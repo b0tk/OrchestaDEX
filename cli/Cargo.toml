@@ -1,0 +1,22 @@
+[package]
+name = "orchestadex-cli"
+version = "0.4.0"
+description = "OrchestaDex 100% CLI (Linux, sin interfaz): enlace cifrado entre escritorios, control remoto y tareas de IA"
+authors = ["NovuVitae"]
+license-file = "../LICENSE"
+edition = "2021"
+
+[[bin]]
+name = "orchestadex-cli"
+path = "src/main.rs"
+
+[dependencies]
+odx-core = { path = "../crates/odx-core" }
+clap = { version = "4", features = ["derive"] }
+serde_json = "1"
+ctrlc = "3"
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1

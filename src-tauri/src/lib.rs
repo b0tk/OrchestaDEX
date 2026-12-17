@@ -3,6 +3,7 @@ mod auth;
 mod conversations;
 mod discovery;
 mod gentle;
+mod link;
 mod logs;
 mod migration;
 mod node_runtime;
@@ -627,6 +628,7 @@ pub fn run() {
                     let _ = window.set_decorations(false);
                 }
             }
+            link::init(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -712,6 +714,21 @@ pub fn run() {
             win_minimize,
             win_toggle_maximize,
             win_close,
+            link::access_mode_get,
+            link::access_mode_set,
+            link::link_status,
+            link::link_start,
+            link::link_stop,
+            link::link_new_code,
+            link::link_pair,
+            link::link_unpair,
+            link::link_call,
+            link::link_set_profile,
+            link::link_registry_sync,
+            link::link_import_conversation,
+            link::xtool_status,
+            link::xtool_install,
+            link::xtool_command,
         ])
         .build(tauri::generate_context!())
         .expect("error building OrchestaDex");

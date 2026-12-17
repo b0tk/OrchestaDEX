@@ -20,6 +20,14 @@
 
 ---
 
+## Novedades 0.4.0 (beta)
+
+- **Apps para iPhone con xtool:** panel *iPhone* que instala [xtool](https://github.com/xtool-org/xtool) (AppImage en Linux, instalador oficial en macOS) y ejecuta `setup`, `auth`, `new` y `dev` en la terminal integrada para compilar e instalar apps SwiftPM en el iPhone.
+- **Modo Turbo / Cauteloso:** *Turbo* da acceso completo al computador (las CLIs corren con todos los permisos dentro del proyecto, se aplican los cambios sin preguntar y al final se muestra un resumen con los archivos cambiados). *Cauteloso* pide confirmación por cada cambio de código (Aplicar / Omitir / Aplicar todos).
+- **Equipos:** descubre otros OrchestaDex en tu red, reconoce los de tu cuenta, enlázalos con un código cifrado, ejecuta tareas o chatea con otro escritorio, trae sus conversaciones y registra tus equipos en un gist privado de tu cuenta GitHub.
+- **Teléfono como control remoto:** abre `http://IP-del-computador:47800` en el teléfono, escribe el código y chatea o lanza tareas que se ejecutan en el computador (el teléfono no ejecuta nada).
+- **OrchestaDex CLI para Linux:** versión 100% terminal para servidores y contenedores que entrega el código de enlace. Ver [cli/README.md](./cli/README.md).
+
 ## Características principales
 
 - **Interfaz Antigravity-first + Editor bajo demanda:**

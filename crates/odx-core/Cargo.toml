@@ -1,0 +1,20 @@
+[package]
+name = "odx-core"
+version = "0.4.0"
+description = "OrchestaDex core: enlace cifrado entre equipos, modos de acceso, tareas remotas y xtool"
+authors = ["NovuVitae"]
+license-file = "../../LICENSE"
+edition = "2021"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+crypto_secretbox = { version = "0.1", features = ["std", "getrandom"] }
+rand = "0.8"
+base64 = "0.22"
+tiny_http = "0.12"
+ureq = { version = "2", default-features = false, features = ["json", "tls"] }
+dirs = "6"
+uuid = { version = "1", features = ["v4"] }
+socket2 = { version = "0.5", features = ["all"] }

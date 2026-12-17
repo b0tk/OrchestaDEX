@@ -2953,3 +2953,88 @@ html:not([data-os="macos"]) .traffic-spacer {
   margin: 0 2px;
   font-size: 11px;
 }
+
+/* ───────── v0.4: modo de acceso, Equipos y xtool ───────── */
+.side-dock {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.chip--mode {
+  border: var(--line);
+  background: transparent;
+  color: var(--nv-muted);
+  white-space: nowrap;
+}
+
+.chip--mode.chip--turbo {
+  color: var(--nv-warn);
+  border-color: rgba(245, 184, 74, 0.45);
+  background: rgba(245, 184, 74, 0.08);
+}
+
+.run-summary {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: var(--line);
+  border-radius: var(--r-md);
+  background: rgba(19, 59, 92, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.run-summary--turbo {
+  border-color: rgba(245, 184, 74, 0.35);
+  background: rgba(245, 184, 74, 0.05);
+}
+
+.link-code {
+  font-family: var(--mono);
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  padding: 10px;
+  text-align: center;
+  border-radius: var(--r-md);
+  border: 1px dashed rgba(0, 255, 187, 0.4);
+  color: var(--nv-primary);
+  user-select: all;
+}
+
+.peer {
+  padding: 4px 0;
+  border-bottom: var(--line);
+}
+
+.peer:last-child {
+  border-bottom: 0;
+}
+
+.peer-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 0 4px 22px;
+}
+
+.peer-task pre {
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  margin: 4px 0 0;
+}
+
+.edit-preview {
+  margin: 0 16px;
+  max-height: 46vh;
+  border: var(--line);
+  border-radius: var(--r-md);
+  background: rgba(0, 0, 0, 0.35);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.modal-body--text {
+  white-space: normal;
+  font-size: 13px;
+  line-height: 1.5;
+}

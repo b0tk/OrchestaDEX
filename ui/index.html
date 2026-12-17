@@ -25,7 +25,7 @@
         <div class="header-right">
           <button id="btn-new-chat" class="btn-chip hidden" type="button" title="Nueva conversación">+ Nueva</button>
           <button id="btn-header-accounts" class="btn-chip" type="button" title="Cuentas e IAs">Cuentas</button>
-          <button id="btn-check-update" class="btn-chip" type="button" title="Buscar actualizaciones">v0.3.1</button>
+          <button id="btn-check-update" class="btn-chip" type="button" title="Buscar actualizaciones">v0.4.0</button>
           <button id="btn-command-center" class="icon-btn" type="button" title="Buscar archivos o comandos (⌘P)">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>
           </button>
@@ -63,6 +63,8 @@
             <button class="dock-btn" data-side="migrate" type="button" title="Migrar / Exportar Claude y Antigravity">Migrar</button>
             <button class="dock-btn" data-side="git_ssh" type="button" title="Git y SSH Remotos">Git/SSH</button>
             <button class="dock-btn" data-side="skills" type="button" title="Skills y Plugins">Skills</button>
+            <button class="dock-btn" data-side="devices" type="button" title="Equipos enlazados, CLI y teléfono">Equipos</button>
+            <button class="dock-btn" data-side="xtool" type="button" title="Apps para iPhone con xtool">iPhone</button>
             <button class="dock-btn" data-side="accounts" type="button" title="Cuentas y Modelos">Cuentas</button>
           </nav>
         </aside>
@@ -108,6 +110,7 @@
 
               <div class="composer-bar">
                 <div class="composer-pills">
+                  <button id="access-mode-pill" class="chip chip-btn chip--mode" type="button">🛡 Cauteloso</button>
                   <div class="seg-group">
                     <button id="mode-orch" class="seg-btn active" type="button">Orquestador</button>
                     <button id="mode-chat" class="seg-btn" type="button" title="Una sola IA, sin Planner/Exec/Review">IA directa</button>
@@ -219,5 +222,6 @@
 
     <script src="./dist/vendor.bundle.js"></script>
     <script src="./app.js"></script>
+    <script src="./v040.js"></script>
   </body>
 </html>

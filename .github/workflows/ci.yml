@@ -95,8 +95,30 @@ jobs:
             ${{ env.BUNDLE }}/appimage/*.AppImage
           if-no-files-found: ignore
 
+  # Versión 100% CLI para servidores Linux (sin interfaz ni WebKit).
+  cli-linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test odx-core
+        run: cargo test --manifest-path crates/odx-core/Cargo.toml
+      - name: Build orchestadex-cli
+        run: cargo build --release --manifest-path cli/Cargo.toml
+      - name: Package
+        run: |
+          mkdir -p dist/orchestadex-cli
+          cp cli/target/release/orchestadex-cli dist/orchestadex-cli/
+          cp cli/README.md LICENSE dist/orchestadex-cli/
+          tar -C dist -czf dist/orchestadex-cli-linux-x86_64.tar.gz orchestadex-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orchestadex-cli-linux
+          path: dist/orchestadex-cli-linux-x86_64.tar.gz
+
   release:
-    needs: build
+    needs: [build, cli-linux]
     # Publica aunque falle una plataforma (p. ej. sin runner de macOS).
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
@@ -109,9 +131,13 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          # Tags como v0.4.0-beta.1 se publican como pre-release (beta):
+          # el actualizador de la app los ignora para quien usa la versión estable.
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             artifacts/**/*.dmg
             artifacts/**/*.exe
             artifacts/**/*.msi
             artifacts/**/*.deb
             artifacts/**/*.AppImage
+            artifacts/**/*.tar.gz
