@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::oneshot;
 
 use crate::auth::{ensure_npm_cli, keychain_get};
@@ -647,18 +647,46 @@ fn build_cli_prompt(messages: &[ChatMessage], system_prompt: &str) -> String {
     }
 }
 
+#[allow(dead_code)]
 async fn stream_cli_lines(
+    app: &AppHandle,
+    run_id: &str,
+    stage: &str,
+    cmd: tokio::process::Command,
+    label: &str,
+) -> Result<String, String> {
+    stream_cli_lines_with_stdin(app, run_id, stage, cmd, label, None).await
+}
+
+async fn stream_cli_lines_with_stdin(
     app: &AppHandle,
     run_id: &str,
     stage: &str,
     mut cmd: tokio::process::Command,
     label: &str,
+    stdin_payload: Option<String>,
 ) -> Result<String, String> {
+    if stdin_payload.is_some() {
+        cmd.stdin(Stdio::piped());
+    } else {
+        cmd.stdin(Stdio::null());
+    }
     let mut child = cmd
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Error ejecutando {label}: {e}"))?;
+
+    let stdin_task = stdin_payload.and_then(|payload| {
+        child.stdin.take().map(|mut si| {
+            tokio::spawn(async move {
+                let _ = si.write_all(payload.as_bytes()).await;
+                let _ = si.flush().await;
+                let _ = si.shutdown().await;
+                drop(si);
+            })
+        })
+    });
 
     let stdout = child
         .stdout
@@ -686,6 +714,9 @@ async fn stream_cli_lines(
         emit_chunk(app, run_id, stage, &chunk, false, None);
     }
 
+    if let Some(t) = stdin_task {
+        let _ = t.await;
+    }
     let status = child.wait().await.map_err(|e| e.to_string())?;
     let err_out = stderr_task.await.unwrap_or_default();
     if !status.success() && full.trim().is_empty() {
@@ -712,15 +743,30 @@ async fn stream_claude_cli(
     })?;
     let combined = build_cli_prompt(messages, system_prompt);
 
-    let mut args = vec!["-p", combined.as_str(), "--output-format", "text"];
-    if !model.trim().is_empty() && model != "default" {
-        args.push("--model");
-        args.push(model);
+    #[cfg(target_os = "windows")]
+    {
+        let mut args = vec!["-p", "--output-format", "text"];
+        if !model.trim().is_empty() && model != "default" {
+            args.push("--model");
+            args.push(model);
+        }
+        let mut cmd = build_async_cli_command(&bin, &args);
+        cmd.env_remove("CLAUDECODE");
+        apply_access(&mut cmd, "claude", run_id);
+        stream_cli_lines_with_stdin(app, run_id, stage, cmd, "Claude", Some(combined)).await
     }
-    let mut cmd = build_async_cli_command(&bin, &args);
-    cmd.env_remove("CLAUDECODE");
-    apply_access(&mut cmd, "claude", run_id);
-    stream_cli_lines(app, run_id, stage, cmd, "Claude").await
+    #[cfg(not(target_os = "windows"))]
+    {
+        let mut args = vec!["-p", combined.as_str(), "--output-format", "text"];
+        if !model.trim().is_empty() && model != "default" {
+            args.push("--model");
+            args.push(model);
+        }
+        let mut cmd = build_async_cli_command(&bin, &args);
+        cmd.env_remove("CLAUDECODE");
+        apply_access(&mut cmd, "claude", run_id);
+        stream_cli_lines(app, run_id, stage, cmd, "Claude").await
+    }
 }
 
 async fn stream_codex_cli(
@@ -736,18 +782,37 @@ async fn stream_codex_cli(
     })?;
     let combined = build_cli_prompt(messages, system_prompt);
 
-    let mut args = vec!["exec", "--skip-git-repo-check"];
-    if !model.trim().is_empty() && model != "default" {
-        args.push("-m");
-        args.push(model);
+    #[cfg(target_os = "windows")]
+    {
+        let mut args = vec!["exec", "--skip-git-repo-check"];
+        if !model.trim().is_empty() && model != "default" {
+            args.push("-m");
+            args.push(model);
+        }
+        if access_mode() == odx_core::settings::AccessMode::Turbo {
+            args.push("--dangerously-bypass-approvals-and-sandbox");
+        }
+        args.push("-");
+        let mut cmd = build_async_cli_command(&bin, &args);
+        apply_access(&mut cmd, "codex-cwd", run_id);
+        stream_cli_lines_with_stdin(app, run_id, stage, cmd, "ChatGPT / Codex", Some(combined))
+            .await
     }
-    if access_mode() == odx_core::settings::AccessMode::Turbo {
-        args.push("--dangerously-bypass-approvals-and-sandbox");
+    #[cfg(not(target_os = "windows"))]
+    {
+        let mut args = vec!["exec", "--skip-git-repo-check"];
+        if !model.trim().is_empty() && model != "default" {
+            args.push("-m");
+            args.push(model);
+        }
+        if access_mode() == odx_core::settings::AccessMode::Turbo {
+            args.push("--dangerously-bypass-approvals-and-sandbox");
+        }
+        args.push(combined.as_str());
+        let mut cmd = build_async_cli_command(&bin, &args);
+        apply_access(&mut cmd, "codex-cwd", run_id);
+        stream_cli_lines(app, run_id, stage, cmd, "ChatGPT / Codex").await
     }
-    args.push(combined.as_str());
-    let mut cmd = build_async_cli_command(&bin, &args);
-    apply_access(&mut cmd, "codex-cwd", run_id);
-    stream_cli_lines(app, run_id, stage, cmd, "ChatGPT / Codex").await
 }
 
 async fn stream_gemini_cli(
@@ -764,14 +829,39 @@ async fn stream_gemini_cli(
     };
     let combined = build_cli_prompt(messages, system_prompt);
 
-    let mut args = vec!["-p", combined.as_str()];
-    if !model.trim().is_empty() && model != "default" {
-        args.push("-m");
-        args.push(model);
+    #[cfg(target_os = "windows")]
+    {
+        if combined.len() <= 24_000 {
+            let mut args = vec!["-p", combined.as_str()];
+            if !model.trim().is_empty() && model != "default" {
+                args.push("-m");
+                args.push(model);
+            }
+            let mut cmd = build_async_cli_command(&bin, &args);
+            apply_access(&mut cmd, "gemini", run_id);
+            stream_cli_lines(app, run_id, stage, cmd, "Gemini").await
+        } else {
+            let mut args = vec!["-p", ""];
+            if !model.trim().is_empty() && model != "default" {
+                args.push("-m");
+                args.push(model);
+            }
+            let mut cmd = build_async_cli_command(&bin, &args);
+            apply_access(&mut cmd, "gemini", run_id);
+            stream_cli_lines_with_stdin(app, run_id, stage, cmd, "Gemini", Some(combined)).await
+        }
     }
-    let mut cmd = build_async_cli_command(&bin, &args);
-    apply_access(&mut cmd, "gemini", run_id);
-    stream_cli_lines(app, run_id, stage, cmd, "Gemini").await
+    #[cfg(not(target_os = "windows"))]
+    {
+        let mut args = vec!["-p", combined.as_str()];
+        if !model.trim().is_empty() && model != "default" {
+            args.push("-m");
+            args.push(model);
+        }
+        let mut cmd = build_async_cli_command(&bin, &args);
+        apply_access(&mut cmd, "gemini", run_id);
+        stream_cli_lines(app, run_id, stage, cmd, "Gemini").await
+    }
 }
 
 async fn stream_agy_cli(
@@ -793,20 +883,64 @@ async fn stream_agy_cli(
         model.to_string()
     };
 
-    let mut args = vec![
-        "-p",
-        combined.as_str(),
-        "--output-format",
-        "text",
-        "--disable-slash-commands",
-    ];
-    if !resolved_model.trim().is_empty() && resolved_model != "default" {
-        args.push("--model");
-        args.push(resolved_model.as_str());
+    #[cfg(target_os = "windows")]
+    {
+        if combined.len() <= 24_000 {
+            let mut args = vec![
+                "-p",
+                combined.as_str(),
+                "--output-format",
+                "text",
+                "--disable-slash-commands",
+            ];
+            if !resolved_model.trim().is_empty() && resolved_model != "default" {
+                args.push("--model");
+                args.push(resolved_model.as_str());
+            }
+            let mut cmd = build_async_cli_command(&bin, &args);
+            apply_access(&mut cmd, "agy", run_id);
+            stream_cli_lines(app, run_id, stage, cmd, "Gemini / Antigravity").await
+        } else {
+            let mut args = vec![
+                "-p",
+                "--output-format",
+                "text",
+                "--disable-slash-commands",
+            ];
+            if !resolved_model.trim().is_empty() && resolved_model != "default" {
+                args.push("--model");
+                args.push(resolved_model.as_str());
+            }
+            let mut cmd = build_async_cli_command(&bin, &args);
+            apply_access(&mut cmd, "agy", run_id);
+            stream_cli_lines_with_stdin(
+                app,
+                run_id,
+                stage,
+                cmd,
+                "Gemini / Antigravity",
+                Some(combined),
+            )
+            .await
+        }
     }
-    let mut cmd = build_async_cli_command(&bin, &args);
-    apply_access(&mut cmd, "agy", run_id);
-    stream_cli_lines(app, run_id, stage, cmd, "Gemini / Antigravity").await
+    #[cfg(not(target_os = "windows"))]
+    {
+        let mut args = vec![
+            "-p",
+            combined.as_str(),
+            "--output-format",
+            "text",
+            "--disable-slash-commands",
+        ];
+        if !resolved_model.trim().is_empty() && resolved_model != "default" {
+            args.push("--model");
+            args.push(resolved_model.as_str());
+        }
+        let mut cmd = build_async_cli_command(&bin, &args);
+        apply_access(&mut cmd, "agy", run_id);
+        stream_cli_lines(app, run_id, stage, cmd, "Gemini / Antigravity").await
+    }
 }
 
 async fn stream_anthropic(

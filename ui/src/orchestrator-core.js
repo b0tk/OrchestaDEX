@@ -669,3 +669,21 @@ export function formatTokens(n) {
   if (v >= 1_000) return `${Math.round(v / 1_000)}k`;
   return String(v);
 }
+
+/**
+ * Determina si el listener `dblclick` manual del header debe alternar maximizado.
+ * En Tauri v2, cualquier elemento con `data-tauri-drag-region` propio ya dispara
+ * `toggleMaximize` en el segundo `mousedown` (`e.detail === 2`); volver a invocarlo
+ * en `dblclick` revierte inmediatamente la acción.
+ */
+export function shouldHandleHeaderDblClickMaximize(target) {
+  if (!target || typeof target.hasAttribute !== "function") return false;
+  if (target.hasAttribute("data-tauri-drag-region")) return false;
+  if (
+    typeof target.closest === "function" &&
+    target.closest("button, input, select, textarea, a, .chip-btn, .win-controls")
+  ) {
+    return false;
+  }
+  return true;
+}

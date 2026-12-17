@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use walkdir::WalkDir;
 
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
@@ -286,10 +285,15 @@ pub fn search_workspace(root: &str, query: &str) -> Vec<SearchMatch> {
     results
 }
 
+fn git_command(args: &[&str]) -> std::process::Command {
+    let bin = crate::discovery::which_cli("git").unwrap_or_else(|| "git".to_string());
+    let mut cmd = crate::platform::sync_command(&bin, args);
+    cmd.env("PATH", crate::discovery::enriched_path());
+    cmd
+}
+
 pub fn git_info(root: &str) -> GitInfo {
-    let branch_out = Command::new("git")
-        .args(["-C", root, "rev-parse", "--abbrev-ref", "HEAD"])
-        .output();
+    let branch_out = git_command(&["-C", root, "rev-parse", "--abbrev-ref", "HEAD"]).output();
 
     let Ok(branch_out) = branch_out else {
         return GitInfo {
@@ -309,8 +313,7 @@ pub fn git_info(root: &str) -> GitInfo {
     let branch = String::from_utf8_lossy(&branch_out.stdout)
         .trim()
         .to_string();
-    let changed_count = Command::new("git")
-        .args(["-C", root, "status", "--porcelain"])
+    let changed_count = git_command(&["-C", root, "status", "--porcelain"])
         .output()
         .map(|o| {
             String::from_utf8_lossy(&o.stdout)
@@ -355,10 +358,7 @@ pub fn parse_git_porcelain(root: &str, text: &str) -> Vec<GitChangedFile> {
 }
 
 pub fn git_status_files(root: &str) -> Vec<GitChangedFile> {
-    let Ok(out) = Command::new("git")
-        .args(["-C", root, "status", "--porcelain"])
-        .output()
-    else {
+    let Ok(out) = git_command(&["-C", root, "status", "--porcelain"]).output() else {
         return Vec::new();
     };
     if !out.status.success() {
@@ -368,8 +368,7 @@ pub fn git_status_files(root: &str) -> Vec<GitChangedFile> {
 }
 
 pub fn git_diff_file(root: &str, rel_path: &str) -> Result<String, String> {
-    let out = Command::new("git")
-        .args(["-C", root, "diff", "--", rel_path])
+    let out = git_command(&["-C", root, "diff", "--", rel_path])
         .output()
         .map_err(|e| format!("Error ejecutando git diff: {e}"))?;
     let diff = String::from_utf8_lossy(&out.stdout).to_string();
@@ -385,15 +384,13 @@ pub fn git_commit_all(root: &str, message: &str) -> Result<String, String> {
     if clean.is_empty() {
         return Err("Escribe un mensaje de commit.".to_string());
     }
-    let add_out = Command::new("git")
-        .args(["-C", root, "add", "-A"])
+    let add_out = git_command(&["-C", root, "add", "-A"])
         .output()
         .map_err(|e| format!("Error en git add: {e}"))?;
     if !add_out.status.success() {
         return Err(String::from_utf8_lossy(&add_out.stderr).trim().to_string());
     }
-    let commit_out = Command::new("git")
-        .args(["-C", root, "commit", "-m", clean])
+    let commit_out = git_command(&["-C", root, "commit", "-m", clean])
         .output()
         .map_err(|e| format!("Error en git commit: {e}"))?;
     if !commit_out.status.success() {

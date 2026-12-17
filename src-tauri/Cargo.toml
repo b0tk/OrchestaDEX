@@ -1,6 +1,6 @@
 [package]
 name = "orchestadex"
-version = "0.4.0"
+version = "0.4.1"
 description = "OrchestaDex — Native Rust AI-Orchestrated IDE & SSH Workspace"
 authors = ["NovuVitae"]
 license-file = "../LICENSE"
