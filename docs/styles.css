@@ -705,3 +705,41 @@ html[data-theme="light"] .theme-icon--moon {
     transition: none;
   }
 }
+
+/* Subpáginas (guía, comunidad) */
+.section-head h1 {
+  margin: 0 0 8px;
+  font-size: clamp(28px, 4vw, 40px);
+  letter-spacing: -0.02em;
+  color: var(--heading);
+}
+
+.panel + .panel {
+  margin-top: 20px;
+}
+
+.panel p {
+  color: var(--muted);
+}
+
+.panel p .btn-primary,
+.panel p .btn-secondary {
+  margin: 4px 8px 4px 0;
+}
+
+.panel pre {
+  margin: 12px 0 0;
+  padding: 16px;
+  overflow-x: auto;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--code-bg);
+  font-family: var(--mono);
+  font-size: 13.5px;
+  color: var(--text);
+}
+
+.footer-note {
+  font-size: 13px;
+  color: var(--muted);
+}

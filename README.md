@@ -1,13 +1,30 @@
 <div align="center">
   <img src="./docs/assets/orchestadex-logo.gif" alt="OrchestaDex Logo Animado" width="210" />
   <h1>OrchestaDex</h1>
-  <p><strong>Orquestador Multi-IA nativo en Rust + Tauri v2 con interfaz inspirada en Antigravity, soporte multi-proveedor, modelos locales LAN y apertura de código bajo demanda.</strong></p>
+  <p><strong>Orquestador Multi-IA nativo en Rust + Tauri v2: combina Claude, ChatGPT, Gemini y modelos locales (Ollama / LAN) en un solo pipeline, con interfaz inspirada en Antigravity.</strong></p>
+
   <p>
-    <a href="https://b0tk.github.io/OrchestaDEX/">Sitio Web y Comparativa vs Antigravity</a> ·
-    <a href="#arquitectura">Arquitectura</a> ·
-    <a href="#instalación-y-compilación">Compilación</a> ·
-    <a href="#licencia-y-atribución">Licencia No Comercial</a>
+    <a href="https://github.com/b0tk/OrchestaDEX/releases/latest"><img alt="Último release" src="https://img.shields.io/github/v/release/b0tk/OrchestaDEX?label=release&color=7c3aed"></a>
+    <a href="https://github.com/b0tk/OrchestaDEX/releases"><img alt="Descargas" src="https://img.shields.io/github/downloads/b0tk/OrchestaDEX/total?color=0ea5e9"></a>
+    <a href="https://github.com/b0tk/OrchestaDEX/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/b0tk/OrchestaDEX/actions/workflows/tests.yml/badge.svg"></a>
+    <img alt="Plataformas" src="https://img.shields.io/badge/plataformas-macOS%20%7C%20Windows%20%7C%20Linux-informational">
+    <img alt="Rust + Tauri v2" src="https://img.shields.io/badge/Rust-Tauri%20v2-orange?logo=rust">
+    <a href="./LICENSE"><img alt="Licencia" src="https://img.shields.io/badge/licencia-No%20Comercial-lightgrey"></a>
+    <a href="./AI_DISCLOSURE.md"><img alt="Desarrollado con asistencia de IA" src="https://img.shields.io/badge/c%C3%B3digo-asistido%20por%20IA-blueviolet"></a>
+    <a href="https://github.com/b0tk/OrchestaDEX/stargazers"><img alt="Estrellas" src="https://img.shields.io/github/stars/b0tk/OrchestaDEX?style=social"></a>
   </p>
+
+  <p>
+    <a href="https://b0tk.github.io/OrchestaDEX/">Sitio web</a> ·
+    <a href="#descargas">Descargas</a> ·
+    <a href="https://b0tk.github.io/OrchestaDEX/guia.html">Guía</a> ·
+    <a href="#arquitectura">Arquitectura</a> ·
+    <a href="./AI_DISCLOSURE.md">Uso de IA</a> ·
+    <a href="./CONTRIBUTING.md">Contribuir</a> ·
+    <a href="./CHANGELOG.md">Changelog</a>
+  </p>
+
+  <p><em>Si OrchestaDex te resulta útil, dale una ⭐ al repositorio: ayuda a que más gente lo descubra.</em></p>
 </div>
 
 ---
@@ -17,6 +34,22 @@
 **OrchestaDex** es una aplicación de escritorio multiplataforma (**macOS 11.3+, Windows y Linux**) construida con **Rust + Tauri v2** y frontend web ligero (`CodeMirror 6` + `xterm.js`), diseñada para orquestar múltiples IAs (cloud y locales) desde una interfaz limpia estilo Antigravity, manteniendo un consumo de memoria mínimo y sin bloquear al usuario en un único proveedor.
 
 > **Página web del proyecto:** [b0tk.github.io/OrchestaDEX](https://b0tk.github.io/OrchestaDEX/) — análisis detallado de **ventajas y desventajas frente a Antigravity**.
+
+---
+
+## Descargas
+
+| Sistema | Archivo |
+|---|---|
+| macOS Apple Silicon | `OrchestaDex_x.y.z_aarch64.dmg` |
+| macOS Intel | `OrchestaDex_x.y.z_x64.dmg` |
+| Windows | `OrchestaDex_x.y.z_x64-setup.exe` o `.msi` |
+| Linux | `.deb` o `.AppImage` (y `orchestadex-cli-linux-x86_64.tar.gz` en la línea 0.4) |
+
+- **Estable (0.3.x):** [último release](https://github.com/b0tk/OrchestaDEX/releases/latest).
+- **Línea nueva (0.4.x):** xtool, modo Turbo/Cauteloso, equipos enlazados, control remoto y CLI de Linux. Está en la [lista de releases](https://github.com/b0tk/OrchestaDEX/releases).
+
+> **macOS:** los builds usan firma ad-hoc. La primera vez, haz **clic derecho → Abrir** para autorizarlo en Gatekeeper.
 
 ---
 
@@ -94,10 +127,10 @@ OrchestaDex/
 # 1. Instalar dependencias JS
 npm install
 
-# 2. Ejecutar tests unitarios JS (18 tests)
+# 2. Ejecutar tests unitarios JS
 node --test scripts/orchestrator-core.test.mjs
 
-# 3. Ejecutar tests unitarios Rust (21 tests)
+# 3. Ejecutar tests unitarios Rust
 cd src-tauri && cargo test && cd ..
 
 # 4. Modo desarrollo
@@ -108,6 +141,22 @@ npm run build
 ```
 
 > **Nota para macOS (builds sin certificado Apple Developer):** los paquetes compilados localmente usan firma ad-hoc (`codesign --force --deep --sign -`). Al abrirlo en otro Mac, haz **clic derecho → Abrir** la primera vez para autorizarlo en Gatekeeper. En Macs Apple Silicon requiere **Rosetta 2** si se compila como binario `x86_64`.
+
+---
+
+## Desarrollo asistido por IA
+
+OrchestaDex se ha desarrollado **con ayuda de asistentes de programación de IA**, siempre bajo la revisión de los mantenedores humanos. En [AI_DISCLOSURE.md](./AI_DISCLOSURE.md) se detalla qué partes del código se generaron con IA y qué zonas sensibles conviene auditar.
+
+Aunque el código se revisa, **pueden quedar bugs**. Si encuentras uno, [publícalo como issue](https://github.com/b0tk/OrchestaDEX/issues/new/choose) para que se pueda verificar y corregir en público. Las vulnerabilidades se reportan en privado ([SECURITY.md](./SECURITY.md)).
+
+---
+
+## Comunidad
+
+- 💬 [Discussions](https://github.com/b0tk/OrchestaDEX/discussions): preguntas, ideas y presentación de proyectos.
+- 🐞 [Issues](https://github.com/b0tk/OrchestaDEX/issues): bugs y propuestas. Mira los [`needs-verification`](https://github.com/b0tk/OrchestaDEX/labels/needs-verification) y los [`good first issue`](https://github.com/b0tk/OrchestaDEX/labels/good%20first%20issue).
+- 🤝 [Guía de contribución](./CONTRIBUTING.md) · [Código de conducta](./CODE_OF_CONDUCT.md) · [Soporte](./SUPPORT.md)
 
 ---
 

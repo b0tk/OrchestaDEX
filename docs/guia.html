@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta id="meta-color-scheme" name="color-scheme" content="dark light" />
+    <title>Guía de instalación y uso — OrchestaDex</title>
+    <meta
+      name="description"
+      content="Cómo instalar OrchestaDex en macOS, Windows y Linux, conectar Claude, ChatGPT, Gemini y modelos locales, y compilar desde el código."
+    />
+    <link rel="canonical" href="https://b0tk.github.io/OrchestaDEX/guia.html" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="OrchestaDex" />
+    <meta property="og:title" content="OrchestaDex — Orquestador Multi-IA en Rust + Tauri" />
+    <meta property="og:description" content="Combina Claude, ChatGPT, Gemini y modelos locales (Ollama/LAN) en un solo pipeline. macOS, Windows y Linux." />
+    <meta property="og:url" content="https://b0tk.github.io/OrchestaDEX/guia.html" />
+    <meta property="og:image" content="https://b0tk.github.io/OrchestaDEX/assets/social-preview.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="keywords" content="orquestador IA, multi-IA, Claude, ChatGPT, Gemini, Ollama, LLM local, Tauri, Rust, agentes, desktop app" />
+    <script>
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("orchestadex-theme");
+          if (saved === "light" || saved === "dark") {
+            theme = saved;
+          }
+        } catch (e) {}
+        document.documentElement.setAttribute("data-theme", theme);
+      })();
+    </script>
+    <link rel="icon" type="image/gif" href="./assets/orchestadex-logo.gif" />
+    <link rel="alternate icon" type="image/x-icon" href="./assets/icon.ico" />
+    <link rel="apple-touch-icon" href="./assets/orchestadex-logo-static.png" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#contenido">Saltar al contenido principal</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand-link" href="./index.html">
+          <span class="app-icon app-icon--sm" aria-hidden="true">
+            <picture>
+              <source
+                srcset="./assets/orchestadex-logo-static.png"
+                media="(prefers-reduced-motion: reduce)"
+              />
+              <img
+                src="./assets/orchestadex-logo.gif"
+                alt=""
+                width="30"
+                height="30"
+                class="app-icon-img"
+              />
+            </picture>
+          </span>
+          <span class="brand-text">Orchesta<span class="brand-accent">Dex</span></span>
+        </a>
+        <nav aria-label="Principal" class="main-nav">
+          <ul role="list">
+            <li><a href="./index.html#comparativa">Comparativa</a></li>
+            <li><a href="./index.html#ventajas-desventajas">Ventajas y desventajas</a></li>
+            <li><a href="./index.html#cuando-elegir">Cuándo elegir cada uno</a></li>
+            <li><a href="./index.html#licencia">Licencia</a></li>
+            <li><a href="./guia.html">Guía</a></li>
+            <li><a href="./comunidad.html">Comunidad e IA</a></li>
+          </ul>
+        </nav>
+        <div class="header-actions">
+          <button
+            id="btn-theme-toggle"
+            class="theme-toggle"
+            type="button"
+            aria-pressed="true"
+            aria-label="Modo oscuro activo. Cambiar a modo claro"
+            title="Cambiar entre modo oscuro y modo claro"
+          >
+            <svg
+              class="theme-icon theme-icon--moon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+            <svg
+              class="theme-icon theme-icon--sun"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+            </svg>
+            <span id="theme-label" class="theme-label">Oscuro</span>
+          </button>
+          <a
+            class="btn-outline"
+            href="https://github.com/b0tk/OrchestaDEX"
+            target="_blank"
+            rel="noopener noreferrer"
+            >GitHub</a
+          >
+        </div>
+      </div>
+    </header>
+
+    <main id="contenido" tabindex="-1">
+      <section class="section">
+        <div class="container">
+          <div class="section-head">
+            <h1>Guía de instalación y uso</h1>
+            <p class="section-desc">Cómo instalar OrchestaDex, conectar tus IAs y empezar a orquestar en pocos minutos.</p>
+          </div>
+
+          <div class="panel">
+            <h2>1. Descarga el instalador</h2>
+            <ul class="clean-list">
+              <li><strong>macOS Apple Silicon:</strong> <code>OrchestaDex_x.y.z_aarch64.dmg</code></li>
+              <li><strong>macOS Intel:</strong> <code>OrchestaDex_x.y.z_x64.dmg</code></li>
+              <li><strong>Windows:</strong> <code>OrchestaDex_x.y.z_x64-setup.exe</code> o <code>.msi</code></li>
+              <li><strong>Linux:</strong> <code>.deb</code> (Ubuntu/Debian) o <code>.AppImage</code> (cualquier distro). La línea 0.4 incluye también la CLI <code>orchestadex-cli-linux-x86_64.tar.gz</code>.</li>
+            </ul>
+            <p><a class="btn-primary" href="https://github.com/b0tk/OrchestaDEX/releases/latest" target="_blank" rel="noopener noreferrer">Último release estable</a>
+            <a class="btn-secondary" href="https://github.com/b0tk/OrchestaDEX/releases" target="_blank" rel="noopener noreferrer">Todas las versiones</a></p>
+          </div>
+
+          <div class="panel">
+            <h2>2. Primer arranque</h2>
+            <ul class="clean-list">
+              <li><strong>macOS:</strong> los builds usan firma ad-hoc. La primera vez haz <strong>clic derecho → Abrir</strong> para autorizarlo en Gatekeeper.</li>
+              <li><strong>Windows:</strong> si SmartScreen avisa, pulsa <em>Más información → Ejecutar de todas formas</em>. Las credenciales se cifran con DPAPI por usuario.</li>
+              <li><strong>Linux:</strong> para la AppImage, dale permisos con <code>chmod +x OrchestaDex_*.AppImage</code>.</li>
+            </ul>
+          </div>
+
+          <div class="panel">
+            <h2>3. Conecta tus proveedores de IA</h2>
+            <ul class="clean-list">
+              <li><strong>Login por navegador:</strong> Claude, ChatGPT, Google/Gemini y GitHub, sin necesidad de API keys. OrchestaDex instala un Node.js gestionado si hace falta para las CLIs.</li>
+              <li><strong>API keys (opcional):</strong> se guardan en el Keychain de macOS, con DPAPI en Windows o en un archivo <code>0600</code> en Linux.</li>
+              <li><strong>Modelos locales:</strong> detecta automáticamente Ollama (<code>:11434</code>), LM Studio (<code>:1234</code>), llama.cpp (<code>:8080</code>) y vLLM (<code>:8000</code>) en tu equipo, en tu LAN o en los hosts de <code>~/.ssh/config</code>.</li>
+            </ul>
+          </div>
+
+          <div class="panel">
+            <h2>4. Orquesta</h2>
+            <ul class="clean-list">
+              <li>Elige un preset (<code>Neon + Claude</code>, <code>Full Neon</code>, <code>Híbrido Local</code>) o asigna un modelo a cada rol: <strong>Planner → Executor → Reviewer</strong>.</li>
+              <li>Cuando una respuesta entrega archivos, el editor (CodeMirror 6), la terminal PTY y los logs se abren solos en el panel derecho.</li>
+              <li>Las conversaciones se guardan en <code>~/.orchestadex/conversations/</code>. Puedes importar el historial de Claude Code y Antigravity.</li>
+            </ul>
+          </div>
+
+          <div class="panel">
+            <h2>Compilar desde el código</h2>
+            <p>Requisitos: Node.js 20+, Rust estable y, en Linux, <code>libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf</code>.</p>
+            <pre><code>git clone https://github.com/b0tk/OrchestaDEX.git
+cd OrchestaDEX
+npm install
+node --test scripts/orchestrator-core.test.mjs
+(cd src-tauri &amp;&amp; cargo test)
+npm run dev      # desarrollo
+npm run build    # instaladores</code></pre>
+          </div>
+
+          <div class="panel">
+            <h2>¿Algo no funciona?</h2>
+            <p>Revisa el panel <strong>Logs</strong> de la app y <a href="https://github.com/b0tk/OrchestaDEX/issues/new/choose" target="_blank" rel="noopener noreferrer">abre un issue</a> con tu versión, tu sistema operativo y los pasos para reproducirlo. Para dudas generales usa <a href="https://github.com/b0tk/OrchestaDEX/discussions" target="_blank" rel="noopener noreferrer">Discussions</a>.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <p>
+          <strong>OrchestaDex</strong> · Proyecto original por Claudio Perez (<code>b0tk</code>) · Uso estrictamente no comercial.
+        </p>
+        <p>
+          Contribuidores:
+          <a href="https://github.com/ElNidea" target="_blank" rel="noopener noreferrer">MauJara (<code>@ElNidea</code>)</a>
+          — soporte y experiencia nativa para Windows.
+        </p>
+        <p>
+          <a href="https://github.com/b0tk/OrchestaDEX" target="_blank" rel="noopener noreferrer">Repositorio en GitHub</a>
+          ·
+          <a href="https://github.com/b0tk/OrchestaDEX/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Licencia</a>
+          ·
+          <a href="./guia.html">Guía</a>
+          ·
+          <a href="./comunidad.html">Comunidad y uso de IA</a>
+        </p>
+        <p class="footer-note">
+          Desarrollado con asistencia de IA y revisado por personas.
+          <a href="https://github.com/b0tk/OrchestaDEX/issues/new/choose" target="_blank" rel="noopener noreferrer">¿Encontraste un bug? Repórtalo</a>.
+        </p>
+      </div>
+    </footer>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>

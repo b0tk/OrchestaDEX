@@ -1,0 +1,16 @@
+changelog:
+  exclude:
+    labels: ["ignore-for-release"]
+  categories:
+    - title: "✨ Novedades"
+      labels: ["enhancement"]
+    - title: "🐞 Correcciones"
+      labels: ["bug"]
+    - title: "🪟 Windows"
+      labels: ["windows"]
+    - title: "📝 Documentación"
+      labels: ["documentation"]
+    - title: "🔧 Mantenimiento y dependencias"
+      labels: ["ci", "dependencies"]
+    - title: "Otros cambios"
+      labels: ["*"]
