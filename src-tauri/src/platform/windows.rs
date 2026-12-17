@@ -42,10 +42,15 @@ extern "system" {
 
 /// Cifra bytes sensibles usando Windows DPAPI vinculado al usuario actual.
 pub fn dpapi_encrypt(plaintext: &[u8]) -> Result<Vec<u8>, String> {
+    static EMPTY_BYTE: u8 = 0;
     let data_in = DataBlob {
         cb_data: u32::try_from(plaintext.len())
             .map_err(|_| "Datos demasiado grandes para cifrar con DPAPI".to_string())?,
-        pb_data: plaintext.as_ptr() as *mut u8,
+        pb_data: if plaintext.is_empty() {
+            (&EMPTY_BYTE as *const u8) as *mut u8
+        } else {
+            plaintext.as_ptr() as *mut u8
+        },
     };
     let mut data_out = DataBlob {
         cb_data: 0,
@@ -84,6 +89,9 @@ pub fn dpapi_encrypt(plaintext: &[u8]) -> Result<Vec<u8>, String> {
 
 /// Descifra bytes protegidos con Windows DPAPI del usuario actual.
 pub fn dpapi_decrypt(ciphertext: &[u8]) -> Result<Vec<u8>, String> {
+    if ciphertext.is_empty() {
+        return Err("Blob DPAPI vacío".to_string());
+    }
     let data_in = DataBlob {
         cb_data: u32::try_from(ciphertext.len())
             .map_err(|_| "Blob DPAPI demasiado grande".to_string())?,
@@ -255,5 +263,13 @@ mod tests {
         assert_ne!(enc.as_slice(), secret);
         let dec = dpapi_decrypt(&enc).expect("dpapi decrypt should succeed");
         assert_eq!(dec.as_slice(), secret);
+    }
+
+    #[test]
+    fn test_dpapi_empty_slice_handling() {
+        let enc_empty = dpapi_encrypt(&[]).expect("dpapi encrypt empty slice should not pass dangling ptr");
+        let dec_empty = dpapi_decrypt(&enc_empty).expect("dpapi decrypt empty payload should succeed");
+        assert!(dec_empty.is_empty());
+        assert!(dpapi_decrypt(&[]).is_err());
     }
 }

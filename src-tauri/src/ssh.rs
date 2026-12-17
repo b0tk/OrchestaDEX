@@ -49,6 +49,7 @@ fn ssh_bin() -> String {
     crate::discovery::which_cli("ssh").unwrap_or_else(|| "ssh".to_string())
 }
 
+#[cfg(not(target_os = "windows"))]
 fn mux_control_path() -> String {
     if let Some(dir) = crate::workspace::app_data_dir() {
         let _ = fs::create_dir_all(&dir);
@@ -190,6 +191,7 @@ pub fn shell_quote(s: &str) -> String {
 }
 
 fn base_ssh_args() -> Vec<String> {
+    #[allow(unused_mut)]
     let mut args = vec![
         "-o".into(),
         "BatchMode=yes".into(),

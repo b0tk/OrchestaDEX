@@ -2775,7 +2775,15 @@ async function init() {
       }, 120);
     });
     document.querySelector(".header[data-tauri-drag-region]")?.addEventListener("dblclick", (e) => {
-      if (e.target.closest("button, input, select, a, .chip-btn")) return;
+      const shouldToggle = window.OrchestaCore?.shouldHandleHeaderDblClickMaximize
+        ? window.OrchestaCore.shouldHandleHeaderDblClickMaximize(e.target)
+        : Boolean(
+            e.target &&
+              typeof e.target.hasAttribute === "function" &&
+              !e.target.hasAttribute("data-tauri-drag-region") &&
+              !e.target.closest("button, input, select, textarea, a, .chip-btn, .win-controls")
+          );
+      if (!shouldToggle) return;
       invoke("win_toggle_maximize").then(syncMaxState).catch(() => {});
     });
   }
