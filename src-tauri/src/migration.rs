@@ -3,7 +3,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::UNIX_EPOCH;
 use tauri::AppHandle;
 use url::Url;
@@ -107,10 +106,22 @@ fn file_uri_to_path(uri: &str) -> Option<String> {
         }
         return Some(trimmed.trim_start_matches("file://").to_string());
     }
-    if trimmed.starts_with('/') {
+    if trimmed.starts_with('/') || crate::platform::is_windows_abs_path(trimmed) {
         return Some(trimmed.to_string());
     }
     None
+}
+
+/// Construye un URI SQLite de solo lectura compatible tanto con Unix (`/path`)
+/// como con Windows (`C:\path` → `file:///C:/path`).
+pub fn sqlite_readonly_uri(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    let normalized = raw.replace('\\', "/");
+    if crate::platform::is_windows_abs_path(&normalized) {
+        format!("file:///{normalized}?mode=ro&immutable=1")
+    } else {
+        format!("file:{normalized}?mode=ro&immutable=1")
+    }
 }
 
 fn mtime_iso(path: &Path) -> String {
@@ -510,14 +521,16 @@ fn query_antigravity_db_metadata() -> Vec<(String, String, Option<String>, Strin
     let Some(sqlite_bin) = crate::discovery::which_cli("sqlite3") else {
         return Vec::new();
     };
-    let uri = format!("file:{}?mode=ro&immutable=1", db.to_string_lossy());
-    let out = Command::new(sqlite_bin)
-        .args([
+    let uri = sqlite_readonly_uri(&db);
+    let out = crate::platform::sync_command(
+        &sqlite_bin,
+        &[
             "-json",
             &uri,
             "SELECT conversation_id, title, workspace_uris, last_modified_time FROM conversation_summaries ORDER BY last_modified_time DESC LIMIT 40;",
-        ])
-        .output();
+        ],
+    )
+    .output();
 
     let Ok(out) = out else {
         return Vec::new();
@@ -1267,5 +1280,25 @@ mod tests {
         let a = r#"{"type":"PLANNER_RESPONSE","created_at":"2026-12-15T00:01:00Z","content":"Plan completado."}"#;
         let (_, am) = parse_antigravity_transcript_line(a).unwrap();
         assert_eq!(am.unwrap().content, "Plan completado.");
+    }
+
+    #[test]
+    fn test_windows_paths_and_sqlite_uri() {
+        assert_eq!(
+            file_uri_to_path(r"C:\Users\dev\OrchestaDEX").as_deref(),
+            Some(r"C:\Users\dev\OrchestaDEX")
+        );
+        assert_eq!(
+            file_uri_to_path("/Users/dev/OrchestaDEX").as_deref(),
+            Some("/Users/dev/OrchestaDEX")
+        );
+        assert_eq!(
+            sqlite_readonly_uri(Path::new(r"C:\Users\dev\.gemini\antigravity\conversation_summaries.db")),
+            "file:///C:/Users/dev/.gemini/antigravity/conversation_summaries.db?mode=ro&immutable=1"
+        );
+        assert_eq!(
+            sqlite_readonly_uri(Path::new("/Users/dev/.gemini/antigravity/conversation_summaries.db")),
+            "file:/Users/dev/.gemini/antigravity/conversation_summaries.db?mode=ro&immutable=1"
+        );
     }
 }

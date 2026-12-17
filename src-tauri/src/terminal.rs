@@ -49,6 +49,7 @@ impl TerminalManager {
             })
             .map_err(|e| format!("Error abriendo PTY: {e}"))?;
 
+        let mut shell_label = "shell";
         let mut cmd = if let Some(ref target) = ssh_target {
             let (extra, dest) = crate::ssh::resolve_ssh_target_args(target)?;
             let ssh = crate::discovery::which_cli("ssh").unwrap_or_else(|| "ssh".to_string());
@@ -61,25 +62,13 @@ impl TerminalManager {
             c.arg(dest);
             c
         } else {
-            #[cfg(target_os = "windows")]
-            {
-                let shell = std::env::var("COMSPEC").unwrap_or_else(|_| "powershell.exe".to_string());
-                CommandBuilder::new(shell)
+            let (shell, shell_args, label) = crate::platform::default_shell();
+            shell_label = label;
+            let mut c = CommandBuilder::new(shell);
+            for a in shell_args {
+                c.arg(a);
             }
-            #[cfg(target_os = "macos")]
-            {
-                let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
-                let mut c = CommandBuilder::new(shell);
-                c.arg("-l");
-                c
-            }
-            #[cfg(all(unix, not(target_os = "macos")))]
-            {
-                let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".to_string());
-                let mut c = CommandBuilder::new(shell);
-                c.arg("-l");
-                c
-            }
+            c
         };
 
         if let Some(ref dir) = cwd {
@@ -121,7 +110,12 @@ impl TerminalManager {
         if let Some(target) = ssh_target {
             emit_log(app, "info", "terminal", format!("Terminal SSH iniciada: {target}"));
         } else {
-            emit_log(app, "info", "terminal", "Terminal local zsh iniciada");
+            emit_log(
+                app,
+                "info",
+                "terminal",
+                format!("Terminal local {shell_label} iniciada"),
+            );
         }
 
         let app_clone = app.clone();
