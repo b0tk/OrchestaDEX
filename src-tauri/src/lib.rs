@@ -458,6 +458,11 @@ async fn check_github_update() -> Result<UpdateCheckResult, String> {
 }
 
 #[tauri::command]
+fn get_app_version() -> String {
+    updater::app_version()
+}
+
+#[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
     updater::open_external_url(&url)
 }
@@ -634,6 +639,7 @@ pub fn run() {
             rename_conversation,
             delete_conversation,
             check_github_update,
+            get_app_version,
             open_external_url,
             open_antigravity_window,
             focus_main_window,

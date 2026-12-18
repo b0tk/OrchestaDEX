@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::time::timeout;
 
 use crate::discovery::{build_async_cli_command, enriched_path, needs_cmd_wrapper, tools_dir, which_cli};
@@ -258,6 +258,7 @@ pub async fn ensure_npm_cli(app: &AppHandle, bin: &str, pkg: &str) -> Result<Str
     if let Some(existing) = which_cli(bin) {
         return Ok(existing);
     }
+    emit_auth_status(app, bin, "Comprobando Node.js…");
 
     // Node del sistema ausente, < 20 o roto (p. ej. dyld en macOS antiguo):
     // usa el Node administrado en ~/.orchestadex/node (se descarga una vez).
@@ -270,7 +271,10 @@ pub async fn ensure_npm_cli(app: &AppHandle, bin: &str, pkg: &str) -> Result<Str
             "auth",
             "Node.js del sistema no disponible o incompatible; instalando Node.js administrado.".to_string(),
         );
-        crate::node_runtime::ensure_managed_node().await?;
+        let ticker = start_progress_ticker(app, bin, "Descargando Node.js integrado".to_string());
+        let res = crate::node_runtime::ensure_managed_node().await;
+        ticker.abort();
+        res?;
     }
 
     let npm_bin = which_cli("npm").ok_or_else(|| {
@@ -291,13 +295,25 @@ pub async fn ensure_npm_cli(app: &AppHandle, bin: &str, pkg: &str) -> Result<Str
     let dir_str = dir.to_string_lossy().to_string();
     let fut = build_async_cli_command(
         &npm_bin,
-        &["install", "--prefix", &dir_str, "--no-audit", "--no-fund", pkg],
+        &[
+            "install",
+            "--prefix",
+            &dir_str,
+            "--no-audit",
+            "--no-fund",
+            "--no-progress",
+            "--prefer-offline",
+            "--loglevel=error",
+            pkg,
+        ],
     )
     .output();
 
-    let out = timeout(Duration::from_secs(180), fut)
-        .await
-        .map_err(|_| format!("Tiempo de espera agotado instalando {pkg} con npm (180s)."))?
+    let ticker = start_progress_ticker(app, bin, format!("Instalando {pkg}"));
+    let res = timeout(Duration::from_secs(240), fut).await;
+    ticker.abort();
+    let out = res
+        .map_err(|_| format!("Tiempo de espera agotado instalando {pkg} con npm (240s)."))?
         .map_err(|e| format!("Error ejecutando npm install para {pkg}: {e}"))?;
 
     if !out.status.success() {
@@ -786,6 +802,49 @@ fn should_retry_codex_device_auth(output: &str) -> bool {
         || lower.contains("callback")
 }
 
+/// Respuesta automática a prompts interactivos del CLI (p. ej. gemini pregunta
+/// "Opening authentication page in your browser. Do you want to continue? [Y/n]"
+/// y se queda esperando para siempre bajo un PTY).
+fn auto_answer_for_prompt(text: &str) -> Option<&'static [u8]> {
+    let lower = strip_ansi(text).to_lowercase();
+    if lower.contains("[y/n]")
+        || lower.contains("(y/n)")
+        || lower.contains("do you want to continue")
+    {
+        return Some(b"y\n");
+    }
+    if lower.contains("press enter") {
+        return Some(b"\n");
+    }
+    None
+}
+
+/// Los CLI oficiales abren el navegador por sí mismos en macOS/Windows; abrirlo
+/// también desde la app duplicaba pestañas. En Linux (xdg-open a veces falta)
+/// la app abre el enlace como respaldo.
+fn cli_opens_browser(provider: &str) -> bool {
+    if cfg!(target_os = "linux") {
+        return false;
+    }
+    matches!(provider, "claude" | "chatgpt" | "gemini" | "github")
+}
+
+fn start_progress_ticker(app: &AppHandle, provider: &str, label: String) -> tokio::task::JoinHandle<()> {
+    let app = app.clone();
+    let provider = provider.to_string();
+    tokio::spawn(async move {
+        let started = std::time::Instant::now();
+        loop {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            emit_auth_status(
+                &app,
+                &provider,
+                &format!("{label}… {}s", started.elapsed().as_secs()),
+            );
+        }
+    })
+}
+
 fn terminal_fallback_cmd(provider: &str) -> &'static str {
     match provider {
         "claude" => "claude auth login --claudeai",
@@ -843,7 +902,9 @@ async fn run_streaming_login(
                 if let Some(url) = extract_https_url(&line) {
                     if is_auth_login_url(&prov_out, &url) && !opened_out.swap(true, Ordering::SeqCst)
                     {
-                        let _ = open::that(&url);
+                        if !cli_opens_browser(&prov_out) {
+                            let _ = open::that(&url);
+                        }
                         let _ = app_out.emit(
                             "auth://login-url",
                             AuthUrlEvent {
@@ -877,7 +938,9 @@ async fn run_streaming_login(
                 if let Some(url) = extract_https_url(&line) {
                     if is_auth_login_url(&prov_err, &url) && !opened_err.swap(true, Ordering::SeqCst)
                     {
-                        let _ = open::that(&url);
+                        if !cli_opens_browser(&prov_err) {
+                            let _ = open::that(&url);
+                        }
                         let _ = app_err.emit(
                             "auth://login-url",
                             AuthUrlEvent {
@@ -932,7 +995,7 @@ fn process_login_line(
                     },
                 },
             );
-            if provider == "github" {
+            if provider == "github" && !cli_opens_browser(provider) {
                 let _ = open::that("https://github.com/login/device");
             }
         }
@@ -940,7 +1003,9 @@ fn process_login_line(
 
     if let Some(url) = extract_https_url(line) {
         if is_auth_login_url(provider, &url) && !opened_url.swap(true, Ordering::SeqCst) {
-            let _ = open::that(&url);
+            if !cli_opens_browser(provider) {
+                let _ = open::that(&url);
+            }
             let _ = app.emit(
                 "auth://login-url",
                 AuthUrlEvent {
@@ -1042,6 +1107,7 @@ async fn run_pty_streaming_login(
     let reader_handle = tokio::task::spawn_blocking(move || {
         let mut collected = String::new();
         let mut line_buf = String::new();
+        let mut prompt_tail = String::new();
         let mut buf = [0u8; 2048];
         loop {
             match reader.read(&mut buf) {
@@ -1050,16 +1116,27 @@ async fn run_pty_streaming_login(
                     let text = String::from_utf8_lossy(&buf[..n]);
                     collected.push_str(&text);
                     line_buf.push_str(&text);
+                    prompt_tail.push_str(&text);
+
+                    // Los prompts ("[Y/n]: ") no terminan en salto de línea: se
+                    // revisan sobre el texto pendiente, no solo sobre líneas completas.
+                    if let Some(answer) = auto_answer_for_prompt(&prompt_tail) {
+                        let _ = writer.write_all(answer);
+                        let _ = writer.flush();
+                        prompt_tail.clear();
+                    } else if prompt_tail.len() > 600 {
+                        let cut = prompt_tail.len() - 300;
+                        let cut = (cut..prompt_tail.len())
+                            .find(|i| prompt_tail.is_char_boundary(*i))
+                            .unwrap_or(prompt_tail.len());
+                        prompt_tail = prompt_tail[cut..].to_string();
+                    }
+
                     while let Some(pos) = line_buf.find(['\n', '\r']) {
                         let line = line_buf[..pos].to_string();
                         line_buf = line_buf[pos + 1..].to_string();
                         if !line.trim().is_empty() {
                             process_login_line(&app_clone, &prov, &line, &opened_r, &sent_r);
-                            let lower = strip_ansi(&line).to_lowercase();
-                            if lower.contains("press enter") {
-                                let _ = writer.write_all(b"\n");
-                                let _ = writer.flush();
-                            }
                         }
                     }
                 }
@@ -1434,6 +1511,30 @@ mod tests {
             extract_https_url(osc8),
             Some("https://github.com/login/device".to_string())
         );
+    }
+
+    #[test]
+    fn test_auto_answer_for_prompt_gemini_and_gh() {
+        assert_eq!(
+            auto_answer_for_prompt("Opening authentication page in your browser. Do you want to continue? [Y/n]: "),
+            Some(&b"y\n"[..])
+        );
+        assert_eq!(
+            auto_answer_for_prompt("\x1b[1m! Press Enter to open github.com in your browser"),
+            Some(&b"\n"[..])
+        );
+        assert_eq!(auto_answer_for_prompt("Paste code here if prompted > "), None);
+    }
+
+    #[test]
+    fn test_cli_opens_browser_policy() {
+        if cfg!(target_os = "linux") {
+            assert!(!cli_opens_browser("claude"));
+        } else {
+            assert!(cli_opens_browser("claude"));
+            assert!(cli_opens_browser("gemini"));
+        }
+        assert!(!cli_opens_browser("desconocido"));
     }
 
     #[test]

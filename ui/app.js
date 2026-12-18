@@ -50,6 +50,7 @@ const state = {
   migrationFilter: "all",
   activeMigratedContext: null,
   authErrors: {},
+  appVersion: null,
   authStatusText: {},
   updateInfo: null,
 };
@@ -2602,6 +2603,13 @@ async function init() {
   document.getElementById("ctx-gentle-pill")?.addEventListener("click", () => setSidebarTab("gentle"));
   document.getElementById("btn-header-accounts")?.addEventListener("click", () => setSidebarTab("accounts"));
   document.getElementById("btn-check-update")?.addEventListener("click", () => checkForUpdates(true));
+  invoke("get_app_version")
+    .then((v) => {
+      state.appVersion = v;
+      const updBtn = document.getElementById("btn-check-update");
+      if (updBtn && !updBtn.classList.contains("chip--update")) updBtn.textContent = `v${v}`;
+    })
+    .catch(() => {});
   document.getElementById("btn-rescan-ai")?.addEventListener("click", refreshDiscoveryAndAuth);
 
   const setChatMode = (mode) => {
@@ -2887,13 +2895,13 @@ async function checkForUpdates(openModal = false) {
       });
     }
   } catch (err) {
-    if (btn && state.updateInfo?.current_version) {
-      btn.textContent = `v${state.updateInfo.current_version}`;
-    } else if (btn) {
-      btn.textContent = "v0.2.0";
+    const localLabel = state.appVersion || state.updateInfo?.current_version;
+    if (btn) {
+      if (localLabel) btn.textContent = `v${localLabel}`;
+      btn.title = `No se pudo comparar con GitHub: ${String(err)}`;
     }
     if (openModal) {
-      showToast(String(err), true);
+      showToast(`No se pudo comprobar GitHub: ${String(err)}`, true);
     }
   }
 }

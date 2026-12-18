@@ -78,6 +78,7 @@ pub fn remove_lan_host(host: &str) -> Result<Vec<String>, String> {
     Ok(hosts)
 }
 
+#[allow(dead_code)]
 pub fn windows_cli_extensions() -> &'static [&'static str] {
     &[".cmd", ".exe", ".bat", ".com", ""]
 }
