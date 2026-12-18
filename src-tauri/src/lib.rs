@@ -1,12 +1,17 @@
 mod ai;
+mod attachments;
 mod auth;
+mod connectors;
 mod conversations;
 mod discovery;
 mod gentle;
+mod keepawake;
+mod link;
 mod logs;
 mod migration;
 mod node_runtime;
 mod platform;
+mod prefs;
 mod project_config;
 mod skills_plugins;
 mod ssh;
@@ -30,6 +35,127 @@ use workspace::{FsEntry, GitChangedFile, GitInfo, SearchMatch, WorkspaceFileItem
 struct AppState {
     pty: TerminalManager,
     ai: AiManager,
+    keep_awake: keepawake::KeepAwake,
+}
+
+// ───────────── Ajustes, perfil, adjuntos y conectores (0.4.2) ─────────────
+
+#[derive(serde::Serialize)]
+struct PrefsView {
+    keep_awake: bool,
+    keep_awake_active: bool,
+    keep_awake_supported: bool,
+    profile: prefs::UserProfile,
+}
+
+fn prefs_view(state: &AppState, p: prefs::AppPrefs) -> PrefsView {
+    PrefsView {
+        keep_awake: p.keep_awake,
+        keep_awake_active: state.keep_awake.is_active(),
+        keep_awake_supported: cfg!(target_os = "macos"),
+        profile: p.profile,
+    }
+}
+
+#[tauri::command]
+fn get_prefs(state: State<'_, AppState>) -> PrefsView {
+    prefs_view(&state, prefs::load())
+}
+
+/// Activa o libera el bloqueo de reposo y persiste la preferencia solo si se aplicó.
+#[tauri::command]
+fn set_keep_awake(state: State<'_, AppState>, enabled: bool) -> Result<PrefsView, String> {
+    state.keep_awake.apply(enabled)?;
+    let mut p = prefs::load();
+    p.keep_awake = enabled;
+    let saved = prefs::save(&p)?;
+    Ok(prefs_view(&state, saved))
+}
+
+#[tauri::command]
+fn save_profile(
+    state: State<'_, AppState>,
+    profile: prefs::UserProfile,
+) -> Result<PrefsView, String> {
+    let mut p = prefs::load();
+    p.profile = profile;
+    let saved = prefs::save(&p)?;
+    Ok(prefs_view(&state, saved))
+}
+
+#[derive(serde::Serialize)]
+struct AttachOutcome {
+    name: String,
+    attachment: Option<attachments::Attachment>,
+    error: Option<String>,
+}
+
+/// Abre el selector nativo y procesa los archivos elegidos (PDF → Markdown).
+#[tauri::command]
+async fn pick_attachments() -> Result<Vec<AttachOutcome>, String> {
+    let picked = rfd::AsyncFileDialog::new()
+        .set_title("Adjuntar al chat")
+        .add_filter(
+            "PDF, Markdown e imágenes",
+            &["pdf", "md", "markdown", "png", "jpg", "jpeg", "webp", "gif"],
+        )
+        .pick_files()
+        .await;
+    let Some(files) = picked else {
+        return Ok(vec![]);
+    };
+    let paths: Vec<std::path::PathBuf> = files.iter().map(|f| f.path().to_path_buf()).collect();
+    tokio::task::spawn_blocking(move || {
+        paths
+            .into_iter()
+            .map(|p| {
+                let name = p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                match attachments::process_file(&p) {
+                    Ok(a) => AttachOutcome { name, attachment: Some(a), error: None },
+                    Err(e) => AttachOutcome { name, attachment: None, error: Some(e) },
+                }
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_connectors() -> Vec<connectors::ConnectorStatus> {
+    connectors::CATALOG
+        .iter()
+        .map(|c| connectors::ConnectorStatus {
+            id: c.id,
+            label: c.label,
+            description: c.description,
+            docs_url: c.docs_url,
+            key_help: c.key_help,
+            connected: auth::keychain_get(&connectors::key_account(c.id)).is_some(),
+        })
+        .collect()
+}
+
+/// Guarda (o borra, si `key` está vacía) la API key en el almacén seguro.
+#[tauri::command]
+fn save_connector_key(id: String, key: String) -> Result<(), String> {
+    connectors::find(&id).ok_or_else(|| format!("Conector desconocido: {id}"))?;
+    auth::save_provider_key(&connectors::key_account(&id), &key)
+}
+
+/// Envía una tarea al conector y devuelve el enlace para seguirla.
+#[tauri::command]
+async fn connector_run(id: String, prompt: String) -> Result<connectors::TaskRef, String> {
+    connectors::find(&id).ok_or_else(|| format!("Conector desconocido: {id}"))?;
+    let key = auth::keychain_get(&connectors::key_account(&id))
+        .ok_or_else(|| "Conecta primero tu API key en Ajustes → Conexiones.".to_string())?;
+    match id.as_str() {
+        "manus" => connectors::manus_create_task(&key, &prompt).await,
+        _ => Err("Este conector aún no tiene cliente.".to_string()),
+    }
 }
 
 #[tauri::command]
@@ -621,11 +747,27 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 platform::configure_main_window(&window);
             }
+            link::init(app.handle());
+            // Restaura «mantener despierto» si el usuario lo dejó activado.
+            if prefs::load().keep_awake {
+                if let Some(state) = app.try_state::<AppState>() {
+                    if let Err(e) = state.keep_awake.enable() {
+                        eprintln!("[prefs] {e}");
+                    }
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_platform_os,
             get_default_shell_name,
+            get_prefs,
+            set_keep_awake,
+            save_profile,
+            pick_attachments,
+            list_connectors,
+            save_connector_key,
+            connector_run,
             get_usage,
             set_usage_budget,
             reset_usage,
@@ -708,6 +850,21 @@ pub fn run() {
             win_toggle_maximize,
             win_is_maximized,
             win_close,
+            link::access_mode_get,
+            link::access_mode_set,
+            link::link_status,
+            link::link_start,
+            link::link_stop,
+            link::link_new_code,
+            link::link_pair,
+            link::link_unpair,
+            link::link_call,
+            link::link_set_profile,
+            link::link_registry_sync,
+            link::link_import_conversation,
+            link::xtool_status,
+            link::xtool_install,
+            link::xtool_command,
         ])
         .build(tauri::generate_context!())
         .expect("error building OrchestaDex");
@@ -721,6 +878,12 @@ pub fn run() {
         {
             if let Some(state) = app_handle.try_state::<AppState>() {
                 state.pty.kill_all();
+            }
+        }
+        // Libera el bloqueo de reposo al salir (caffeinate -w es la red de seguridad si se cierra de golpe).
+        if let RunEvent::Exit = event {
+            if let Some(state) = app_handle.try_state::<AppState>() {
+                state.keep_awake.disable();
             }
         }
     });

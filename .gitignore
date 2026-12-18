@@ -8,4 +8,6 @@ pnpm-workspace.yaml
 .DS_Store
 *.log
 *.dmg
+cli/target/
+crates/odx-core/target/
 *.msi

@@ -167,6 +167,17 @@
           </div>
 
           <div class="panel">
+            <h2>5. Ajustes, perfil y adjuntos (0.4.2)</h2>
+            <ul class="clean-list">
+              <li><strong>Ajustes</strong> (botón de la cabecera): activa <em>Mantener el equipo despierto</em> para que el Mac no entre en reposo mientras OrchestaDex esté abierto (solo macOS). Se libera al desactivarlo o al cerrar la app.</li>
+              <li><strong>Perfil:</strong> escribe tu nombre y el área a la que te dedicas. Se guarda solo en tu equipo y se añade al contexto de la IA.</li>
+              <li><strong>Conexiones:</strong> pega tu API key de Manus (Manus → Ajustes → API). Se guarda en el almacén seguro del sistema. Después puedes enviarle tareas, como presentaciones o vídeo, y se abren en su web.</li>
+              <li><strong>Adjuntar archivos:</strong> pulsa <strong>+</strong> sobre el cuadro de mensaje. Admite PDF, Markdown (<code>.md</code>) e imágenes (PNG, JPG, WEBP, GIF). Los PDF se convierten primero a Markdown; si es un escaneo sin texto, la app te lo dice.</li>
+              <li><strong>Imágenes:</strong> solo en modo <em>IA directa</em> y con un modelo de API (Anthropic, OpenAI, Gemini u Ollama). Las CLIs de IA no las admiten.</li>
+            </ul>
+          </div>
+
+          <div class="panel">
             <h2>Compilar desde el código</h2>
             <p>Requisitos: Node.js 20+, Rust estable y, en Linux, <code>libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf</code>.</p>
             <pre><code>git clone https://github.com/b0tk/OrchestaDEX.git

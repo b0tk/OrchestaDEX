@@ -1715,6 +1715,10 @@ function renderLeftSidebar() {
         openExportModal(btn.dataset.expSrc, btn.dataset.expConv, btn.dataset.expTitle);
       });
     });
+  } else if (state.sideTab === "xtool") {
+    renderXtoolSide(body);
+  } else if (state.sideTab === "devices") {
+    renderDevicesSide(body);
   } else if (state.sideTab === "accounts") {
     const cl = state.auth?.claude;
     const cg = state.auth?.chatgpt;
@@ -2251,7 +2255,7 @@ function renderTurnHtml(m, idx) {
   if (m.role === "user") {
     return `
       <div class="turn--user">
-        <div class="user-bubble">${escapeHtml(m.content)}</div>
+        <div class="user-bubble">${typeof v042AttachmentBadges === "function" ? v042AttachmentBadges(m) : ""}${escapeHtml(m.content)}</div>
       </div>
     `;
   }
@@ -2322,7 +2326,7 @@ function renderTurnHtml(m, idx) {
         </details>
         <div class="ai-prose">${proseHtml}</div>
         ${reviewHtml}
-        ${renderFileEditCards(m.edits, idx)}
+        ${renderFileEditCards(m.edits, idx)}${typeof renderRunSummary === "function" ? renderRunSummary(m) : ""}
         ${
           info.primaryText
             ? `<div class="ai-foot"><button class="btn-xs" data-copy-msg="${idx}" type="button">Copiar respuesta</button></div>`
@@ -2348,7 +2352,7 @@ function renderTurnHtml(m, idx) {
         ${timeHtml}
       </div>
       <div class="ai-prose">${proseHtml}</div>
-      ${renderFileEditCards(m.edits, idx)}
+      ${renderFileEditCards(m.edits, idx)}${typeof renderRunSummary === "function" ? renderRunSummary(m) : ""}
       ${
         cleanText
           ? `<div class="ai-foot"><button class="btn-xs" data-copy-msg="${idx}" type="button">Copiar</button></div>`
@@ -2503,13 +2507,40 @@ function buildSystemContext({ lite = false } = {}) {
 async function sendChatOrOrchestrate(inputId = "chat-input") {
   const input = document.getElementById(inputId);
   const promptText = input?.value.trim();
-  if (!promptText) return;
+  const att = inputId === "chat-input" && typeof v042Collect === "function" ? v042Collect() : { docs: [], images: [], meta: [], count: 0 };
+  if (!promptText) {
+    if (att.count) showToast("Escribe qué quieres hacer con los archivos adjuntos.", true);
+    return;
+  }
+  // Las imágenes solo viajan en «IA directa» y a proveedores que las admitan.
+  // Se valida antes de vaciar el cuadro para no perder lo escrito.
+  if (att.images.length) {
+    if (state.chatMode !== "chat") {
+      showToast("Las imágenes solo se pueden enviar en modo «IA directa». Cambia de modo o quita las imágenes.", true);
+      return;
+    }
+    const picked = resolveDirectTarget(document.getElementById("select-chat-model")?.value, promptText).primary;
+    if (!picked || !window.OrchestaCore.providerSupportsImages(picked.provider)) {
+      showToast(
+        `${picked?.label || "Esta IA"} no admite imágenes. Elige un modelo con API (Anthropic, OpenAI, Gemini u Ollama) o quita la imagen.`,
+        true
+      );
+      return;
+    }
+  }
 
   const runId = `run_${Date.now()}`;
   state.activeRunId = runId;
   document.body.classList.add("ai-busy");
   input.value = "";
-  state.messages.push({ role: "user", content: promptText, label: "Tú", time: nowTime() });
+  state.messages.push({
+    role: "user",
+    content: promptText,
+    label: "Tú",
+    time: nowTime(),
+    ...(att.count ? { docs: att.docs, attachments: att.meta } : {}),
+  });
+  if (att.count) v042ClearAttachments();
   persistActiveConversation().catch(() => {});
 
   document.getElementById("btn-ai-stop")?.classList.remove("hidden");
@@ -2525,6 +2556,7 @@ async function sendChatOrOrchestrate(inputId = "chat-input") {
 
   const lite = state.chatMode === "chat" && isFastDirect();
   const sysCtx = buildSystemContext({ lite });
+  if (typeof v040BeforeRun === "function") await v040BeforeRun(runId);
 
   try {
     if (state.chatMode === "chat") {
@@ -2535,11 +2567,10 @@ async function sendChatOrOrchestrate(inputId = "chat-input") {
       state.streamingMsgIndex = state.messages.length - 1;
       renderChatMessages();
 
-      const history = state.messages
-        .slice(0, -1)
-        .filter((m) => m.role === "user" || m.role === "assistant")
-        .slice(lite ? -6 : -10)
-        .map((m) => ({ role: m.role, content: m.content }));
+      const history = window.OrchestaCore.buildHistoryContents(state.messages.slice(0, -1), { limit: lite ? 6 : 10 });
+      if (att.images.length && history.length) {
+        history[history.length - 1].images = att.images.map((i) => ({ mime: i.mime, data: i.data }));
+      }
 
       await invoke("ai_chat_stream", {
         runId,
@@ -2590,7 +2621,7 @@ async function sendChatOrOrchestrate(inputId = "chat-input") {
 
       await invoke("ai_orchestrate", {
         runId,
-        prompt: promptText,
+        prompt: window.OrchestaCore.buildMessageWithDocs(promptText, att.docs),
         planner,
         executor,
         reviewer,
@@ -2602,6 +2633,7 @@ async function sendChatOrOrchestrate(inputId = "chat-input") {
   } catch (err) {
     showToast(String(err), true);
   } finally {
+    if (typeof v040AfterRun === "function") await v040AfterRun(runId).catch(() => {});
     state.activeRunId = null;
     document.body.classList.remove("ai-busy");
     document.getElementById("btn-ai-stop")?.classList.add("hidden");
@@ -2629,6 +2661,10 @@ function openCommandPalette(initialPrefix = "") {
     { label: "> Configurar Proyecto (Skills y Orquestador)", run: () => openProjectConfigModal() },
     { label: "> Migrar / Exportar Claude o Antigravity", run: () => setSidebarTab("migrate") },
     { label: "> Iniciar sesión (Navegador)", run: () => setSidebarTab("accounts") },
+    { label: "> Equipos enlazados y teléfono", run: () => setSidebarTab("devices") },
+    { label: "> Apps para iPhone (xtool)", run: () => setSidebarTab("xtool") },
+    { label: "> Ajustes (mantener despierto, perfil, conexiones)", run: () => openSettingsModal() },
+    { label: "> Cambiar modo Turbo / Cauteloso", run: () => setAccessMode(v040.mode === "turbo" ? "cauteloso" : "turbo") },
   ];
 
   const renderPalette = () => {
@@ -3027,6 +3063,8 @@ async function init() {
         msg.edits = ev.payload.edits;
         renderChatMessages();
         persistActiveConversation().catch(() => {});
+        // 0.4: Turbo aplica todo; Cauteloso pregunta cambio por cambio.
+        if (typeof v040HandleEdits === "function") v040HandleEdits(msg, ev.payload.edits);
         if (ev.payload.edits?.length) {
           const first = ev.payload.edits[0];
           openGeneratedArtifactInEditor({
@@ -3106,6 +3144,7 @@ async function init() {
     })
     .catch(() => {});
   checkForUpdates(false).catch(() => {});
+  if (typeof v040Init === "function") v040Init().catch(() => {});
   await refreshDiscoveryAndAuth();
 }
 

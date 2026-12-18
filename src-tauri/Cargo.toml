@@ -1,6 +1,6 @@
 [package]
 name = "orchestadex"
-version = "0.3.3"
+version = "0.4.2"
 description = "OrchestaDex — Native Rust AI-Orchestrated IDE & SSH Workspace"
 authors = ["NovuVitae"]
 license-file = "../LICENSE"
@@ -30,6 +30,11 @@ base64 = "0.22"
 sha2 = "0.10"
 url = "2"
 rfd = "0.15"
+odx-core = { path = "../crates/odx-core" }
+pdf-extract = "0.12.1"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 window-vibrancy = "0.6"
+
+[dev-dependencies]
+lopdf = "0.42"

@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#08090a" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<title>OrchestaDex · Control remoto</title>
+<style>
+  :root { --bg:#08090a; --surface:#0f1115; --border:#1f2937; --text:#e5e7eb; --muted:#8b95a5; --primary:#00ffbb; --primary-h:#00e6a9; --secondary:#1e5f74; --accent:#133b5c; --danger:#f87171; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:15px/1.45 Inter, -apple-system, system-ui, sans-serif; }
+  body { display:flex; flex-direction:column; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  header { display:flex; align-items:center; gap:8px; padding:12px 14px; border-bottom:1px solid var(--border); }
+  header b { font-weight:600; } header .dev { color:var(--muted); font-size:13px; margin-left:auto; text-align:right; }
+  main { flex:1; overflow-y:auto; padding:14px; }
+  .card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:14px; margin-bottom:12px; }
+  label { display:block; color:var(--muted); font-size:12px; margin:10px 0 4px; }
+  input, select, textarea { width:100%; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:10px; padding:10px 12px; font:inherit; }
+  textarea { resize:none; min-height:44px; max-height:160px; }
+  button { font:inherit; border-radius:10px; border:1px solid var(--border); background:var(--surface); color:var(--text); padding:9px 14px; }
+  button.primary { background:var(--primary); color:#04140f; border-color:var(--primary); font-weight:600; }
+  button.primary:active { background:var(--primary-h); }
+  button:disabled { opacity:.5; }
+  .row { display:flex; gap:8px; align-items:center; }
+  .seg { display:flex; border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+  .seg button { border:0; border-radius:0; flex:1; background:transparent; color:var(--muted); padding:7px 10px; }
+  .seg button.on { background:var(--accent); color:var(--text); }
+  .msg { margin:10px 0; } .msg.user { text-align:right; }
+  .bubble { display:inline-block; max-width:92%; text-align:left; padding:10px 12px; border-radius:12px; white-space:pre-wrap; word-break:break-word; }
+  .user .bubble { background:var(--accent); }
+  .ai .bubble { background:var(--surface); border:1px solid var(--border); font-family: ui-monospace, Menlo, monospace; font-size:13px; }
+  .meta { color:var(--muted); font-size:11px; margin-top:3px; }
+  footer { border-top:1px solid var(--border); padding:10px 12px; background:var(--bg); }
+  .muted { color:var(--muted); font-size:13px; }
+  .err { color:var(--danger); font-size:13px; margin-top:8px; }
+  .tabs { display:flex; gap:6px; padding:8px 14px 0; }
+  .tabs button { background:transparent; border:0; color:var(--muted); padding:6px 8px; border-bottom:2px solid transparent; border-radius:0; }
+  .tabs button.on { color:var(--text); border-color:var(--primary); }
+  .conv { padding:10px 0; border-bottom:1px solid var(--border); }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <b>Orchesta<span style="color:var(--primary)">Dex</span></b>
+  <span class="dev" id="dev">—</span>
+</header>
+
+<section id="pair" class="hidden" style="padding:14px">
+  <div class="card">
+    <div style="font-weight:600;margin-bottom:6px">Enlazar este teléfono</div>
+    <div class="muted">Escribe el código que muestra OrchestaDex en tu computador (Equipos → Generar código) o la CLI (<code>orchestadex-cli code</code>). El código no viaja por la red: solo se usa para cifrar.</div>
+    <label for="code">Código</label>
+    <input id="code" autocapitalize="characters" autocomplete="off" placeholder="ODX-XXXX-XXXX-XXXX-XXXX" />
+    <label for="phoneName">Nombre de este teléfono</label>
+    <input id="phoneName" placeholder="Mi iPhone" />
+    <div style="margin-top:12px"><button class="primary" id="btnPair" style="width:100%">Enlazar</button></div>
+    <div class="err" id="pairErr"></div>
+  </div>
+</section>
+
+<section id="app" class="hidden" style="display:flex;flex-direction:column;flex:1;min-height:0">
+  <div class="tabs">
+    <button data-tab="chat" class="on">Chat</button>
+    <button data-tab="convs">Conversaciones</button>
+    <button data-tab="cfg">Equipo</button>
+  </div>
+  <main id="chat"></main>
+  <main id="convs" class="hidden"></main>
+  <main id="cfg" class="hidden">
+    <div class="card">
+      <label>Modo de acceso del computador</label>
+      <div class="seg" id="modeSeg">
+        <button data-mode="cauteloso">🛡 Cauteloso</button>
+        <button data-mode="turbo">⚡ Turbo</button>
+      </div>
+      <div class="muted" style="margin-top:8px">Turbo: la IA aplica todo y te da un resumen al final. Cauteloso: propone los cambios y tú decides si se aplican.</div>
+      <label for="proj">Proyecto</label>
+      <select id="proj"></select>
+      <label for="prov">IA</label>
+      <select id="prov"></select>
+    </div>
+    <div class="card">
+      <div class="muted">El teléfono solo envía consultas: todo se ejecuta en el computador enlazado.</div>
+      <div style="margin-top:10px"><button id="btnUnpair">Desenlazar este teléfono</button></div>
+    </div>
+  </main>
+  <footer id="composer">
+    <div class="seg" style="margin-bottom:8px">
+      <button data-kind="chat" class="on">💬 Chat</button>
+      <button data-kind="run">🛠 Tarea en el proyecto</button>
+    </div>
+    <div class="row">
+      <textarea id="prompt" rows="1" placeholder="Escribe al computador…"></textarea>
+      <button class="primary" id="btnSend">Enviar</button>
+    </div>
+  </footer>
+</section>
+
+<script src="/nacl.js"></script>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const b64 = (u8) => btoa(String.fromCharCode(...u8));
+  const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const store = {
+    get() { try { return JSON.parse(localStorage.getItem("odx-remote") || "null"); } catch { return null; } },
+    set(v) { localStorage.setItem("odx-remote", JSON.stringify(v)); },
+    clear() { localStorage.removeItem("odx-remote"); },
+  };
+  let host = null, cfg = store.get(), kind = "chat", info = null;
+  const messages = [];
+
+  function normCode(c) { let s = (c || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); return s.startsWith("ODX") ? s.slice(3) : s; }
+  function keyFromCode(code) { return nacl.hash(enc.encode("odx-link-v1:" + normCode(code))).slice(0, 32); }
+  function rid() { return Array.from(nacl.randomBytes(12), (b) => b.toString(16).padStart(2, "0")).join(""); }
+  function randomId() { const r = nacl.randomBytes(16); return Array.from(r, (b) => b.toString(16).padStart(2, "0")).join(""); }
+
+  async function rpc(k, key, msg) {
+    msg.ts = Math.floor(Date.now() / 1000); msg.rid = rid();
+    const nonce = nacl.randomBytes(24);
+    const c = nacl.secretbox(enc.encode(JSON.stringify(msg)), nonce, key);
+    const res = await fetch("/api/rpc", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ k, n: b64(nonce), c: b64(c) }) });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || "Error " + res.status);
+    const plain = nacl.secretbox.open(unb64(body.c), unb64(body.n), key);
+    if (!plain) throw new Error("Respuesta no autenticada");
+    const v = JSON.parse(dec.decode(plain));
+    if (!v.ok) throw new Error(v.error || "Error remoto");
+    return v.data;
+  }
+  const call = (op, payload = {}) => rpc(cfg.id, unb64(cfg.key), { op, ...payload });
+
+  function show(id) { ["pair", "app"].forEach((s) => $(s).classList.toggle("hidden", s !== id)); }
+
+  async function boot() {
+    try { host = await (await fetch("/api/hello")).json(); } catch { host = null; }
+    $("dev").textContent = host ? `${host.name} · ${host.os}` : "sin conexión";
+    if (cfg && host && cfg.host === host.id) { show("app"); refreshInfo(); renderChat(); }
+    else { show("pair"); $("phoneName").value = /iPhone/.test(navigator.userAgent) ? "iPhone" : "Teléfono"; }
+  }
+
+  $("btnPair").onclick = async () => {
+    $("pairErr").textContent = ""; $("btnPair").disabled = true;
+    try {
+      const id = cfg?.id || randomId();
+      const data = await rpc("code", keyFromCode($("code").value), { op: "pair", device: { id, name: $("phoneName").value || "Teléfono", os: "phone", kind: "phone", version: "web" } });
+      cfg = { id, key: data.peer_key, host: data.device.id, hostName: data.device.name };
+      store.set(cfg); show("app"); refreshInfo(); renderChat();
+    } catch (e) { $("pairErr").textContent = e.message; }
+    $("btnPair").disabled = false;
+  };
+
+  async function refreshInfo() {
+    try {
+      info = await call("info");
+      document.querySelectorAll("#modeSeg button").forEach((b) => b.classList.toggle("on", b.dataset.mode === info.mode));
+      const proj = $("proj"); const saved = localStorage.getItem("odx-proj") || info.default_project || "";
+      proj.innerHTML = `<option value="">(sin proyecto)</option>` + (info.projects || []).map((p) => `<option ${p === saved ? "selected" : ""}>${esc(p)}</option>`).join("");
+      const prov = $("prov"); const savedP = localStorage.getItem("odx-prov") || "";
+      prov.innerHTML = `<option value="">Automático</option>` + (info.providers || []).map((p) => `<option ${p === savedP ? "selected" : ""}>${esc(p)}</option>`).join("");
+    } catch (e) {
+      if (/no enlazado/i.test(e.message)) { store.clear(); cfg = null; show("pair"); }
+    }
+  }
+  $("proj").onchange = (e) => localStorage.setItem("odx-proj", e.target.value);
+  $("prov").onchange = (e) => localStorage.setItem("odx-prov", e.target.value);
+  document.querySelectorAll("#modeSeg button").forEach((b) => b.onclick = async () => {
+    try { await call("set_mode", { mode: b.dataset.mode }); refreshInfo(); } catch (e) { alertMsg(e.message); }
+  });
+  $("btnUnpair").onclick = async () => { try { await call("unpair"); } catch {} store.clear(); cfg = null; show("pair"); };
+
+  document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
+    document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
+    ["chat", "convs", "cfg"].forEach((t) => $(t).classList.toggle("hidden", t !== b.dataset.tab));
+    $("composer").classList.toggle("hidden", b.dataset.tab !== "chat");
+    if (b.dataset.tab === "convs") loadConvs();
+  });
+  document.querySelectorAll("#composer .seg button").forEach((b) => b.onclick = () => {
+    kind = b.dataset.kind;
+    document.querySelectorAll("#composer .seg button").forEach((x) => x.classList.toggle("on", x === b));
+  });
+
+  function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+  function alertMsg(t) { messages.push({ role: "ai", text: "⚠️ " + t }); renderChat(); }
+
+  function renderChat() {
+    const box = $("chat");
+    box.innerHTML = messages.length ? messages.map((m, i) => `
+      <div class="msg ${m.role}"><div class="bubble">${esc(m.text || (m.status === "running" ? "…" : ""))}</div>
+      <div class="meta">${esc(m.meta || "")}${m.canApply ? ` · <button data-apply="${i}">Aplicar cambios</button>` : ""}${m.status === "running" ? ` · <button data-cancel="${i}">Detener</button>` : ""}</div></div>`).join("")
+      : `<div class="muted">Conectado a <b>${esc(cfg?.hostName || host?.name)}</b>. Lo que escribas se ejecuta en ese computador.</div>`;
+    box.querySelectorAll("[data-apply]").forEach((b) => b.onclick = () => applyChanges(Number(b.dataset.apply)));
+    box.querySelectorAll("[data-cancel]").forEach((b) => b.onclick = () => call("cancel", { id: messages[Number(b.dataset.cancel)].task }).catch(() => {}));
+    box.scrollTop = box.scrollHeight;
+  }
+
+  async function send(op, prompt, extra = {}) {
+    messages.push({ role: "user", text: prompt });
+    const m = { role: "ai", text: "", status: "running", meta: op === "chat" ? "chat" : "tarea" };
+    messages.push(m); renderChat();
+    try {
+      const t = await call(op, { prompt, provider: $("prov").value || undefined, project: $("proj").value || undefined, ...extra });
+      m.task = t.id; m.meta = `${t.provider} · ${t.mode}`; m.mode = t.mode; m.prompt = prompt;
+      poll(m);
+    } catch (e) { m.status = "error"; m.text = "⚠️ " + e.message; renderChat(); }
+  }
+
+  async function poll(m) {
+    let from = 0;
+    while (true) {
+      try {
+        const r = await call("task", { id: m.task, from });
+        if (r.output) { m.text += r.output; from += new TextEncoder().encode(r.output).length; renderChat(); }
+        if (r.task.status !== "running") {
+          m.status = r.task.status; m.meta += " · " + ({ done: "listo", error: "error", cancelled: "detenida" }[r.task.status] || r.task.status);
+          m.canApply = r.task.mode === "cauteloso" && r.task.status === "done";
+          renderChat(); return;
+        }
+      } catch (e) { m.meta += " · " + e.message; renderChat(); return; }
+      await new Promise((res) => setTimeout(res, 900));
+    }
+  }
+
+  function applyChanges(i) {
+    const m = messages[i]; m.canApply = false;
+    send("run", `Aplica exactamente los cambios que propusiste para esta tarea:\n\n${m.prompt}\n\nPropuesta aprobada:\n${m.text.slice(-12000)}`, { mode: "apply" });
+  }
+
+  $("btnSend").onclick = () => {
+    const p = $("prompt").value.trim(); if (!p) return;
+    $("prompt").value = ""; send(kind === "chat" ? "chat" : "run", p);
+  };
+  $("prompt").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("btnSend").click(); } });
+
+  async function loadConvs() {
+    const box = $("convs"); box.innerHTML = `<div class="muted">Cargando…</div>`;
+    try {
+      const list = await call("conversations");
+      box.innerHTML = list.length ? list.map((c) => `<div class="conv" data-id="${esc(c.id)}"><div>${esc(c.title || "Sin título")}</div><div class="meta">${esc(c.project_path || "")} · ${c.message_count} mensajes</div></div>`).join("") : `<div class="muted">Sin conversaciones guardadas.</div>`;
+      box.querySelectorAll(".conv").forEach((el) => el.onclick = async () => {
+        const conv = await call("conversation", { id: el.dataset.id });
+        box.innerHTML = `<button id="back">← Volver</button>` + (conv.messages || []).map((m) => `<div class="msg ${m.role === "user" ? "user" : "ai"}"><div class="bubble">${esc(m.content || "")}</div></div>`).join("");
+        $("back").onclick = loadConvs;
+      });
+    } catch (e) { box.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>
