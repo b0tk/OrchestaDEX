@@ -1,7 +1,9 @@
 mod ai;
+mod attachments;
 mod auth;
 mod conversations;
 mod discovery;
+mod extras;
 mod gentle;
 mod link;
 mod logs;
@@ -297,6 +299,7 @@ async fn ai_orchestrate(
     system_context: String,
     project_root: Option<String>,
     fallbacks: Option<Vec<ModelTarget>>,
+    attachments: Option<Vec<attachments::Attachment>>,
 ) -> Result<(), String> {
     state
         .ai
@@ -310,6 +313,7 @@ async fn ai_orchestrate(
             system_context,
             project_root,
             fallbacks.unwrap_or_default(),
+            attachments.unwrap_or_default(),
         )
         .await
 }
@@ -623,6 +627,7 @@ pub fn run() {
                 platform::configure_main_window(&window);
             }
             link::init(app.handle());
+            extras::init();
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -725,6 +730,18 @@ pub fn run() {
             link::xtool_status,
             link::xtool_install,
             link::xtool_command,
+            extras::extras_state,
+            extras::set_keep_awake,
+            extras::save_profile,
+            extras::import_profile,
+            extras::export_profile,
+            extras::connect_extra_account,
+            extras::disconnect_extra_account,
+            attachments::attachments_pick,
+            attachments::attachments_from_paths,
+            attachments::attachment_from_bytes,
+            attachments::attachment_markdown,
+            attachments::attachment_preview,
         ])
         .build(tauri::generate_context!())
         .expect("error building OrchestaDex");
@@ -738,6 +755,9 @@ pub fn run() {
         {
             if let Some(state) = app_handle.try_state::<AppState>() {
                 state.pty.kill_all();
+            }
+            if matches!(event, RunEvent::Exit) {
+                extras::shutdown();
             }
         }
     });

@@ -4,6 +4,17 @@ Todos los cambios relevantes de OrchestaDex. El formato sigue [Keep a Changelog]
 
 Las notas detalladas y los instaladores de cada versión están en [Releases](https://github.com/b0tk/OrchestaDEX/releases).
 
+## [0.4.2] - 2026-12-18 (rama `beta`)
+### Añadido
+- **Ajustes** (botón ⚙ de la cabecera o pestaña *Ajustes*):
+  - **No dejar que el equipo entre en reposo** mientras OrchestaDex está abierto (macOS con `caffeinate`, Windows con `SetThreadExecutionState`, Linux con `systemd-inhibit`). Al cerrar la app todo vuelve a la normalidad.
+  - **Perfil de usuario**: nombre, área a la que te dedicas, rol, nivel, idioma, herramientas y notas. Las IAs lo reciben para adaptar sus respuestas. Se puede **cargar** desde un `.json`, `.md` o `.txt` y exportar.
+  - **Otras IAs**: DeepSeek, Groq, Mistral, OpenRouter, xAI Grok y Perplexity como modelos de chat (aparecen en el selector y en el orquestador), cualquier API compatible con OpenAI, y herramientas de vídeo, presentaciones, imagen y audio (Manus, Gamma, Canva, Runway, HeyGen, Synthesia, Luma, Midjourney, Ideogram, ElevenLabs) con acceso directo y prompts preparados. Las claves se guardan en el llavero del sistema.
+- **Adjuntos en el chat**: botón **+** encima del cuadro de texto.
+  - Los **PDF se convierten primero a Markdown** y la IA consulta ese Markdown (se puede abrir para revisarlo).
+  - Markdown, texto y código se adjuntan tal cual.
+  - **Imágenes** (PNG, JPG, GIF, WEBP): se envían como imagen a Claude, Gemini, OpenAI, Ollama y APIs compatibles, y como ruta a las CLIs. También se pueden pegar o arrastrar.
+
 ## [0.4.1] - 2026-12-17 (línea nueva, rama `beta`)
 ### Añadido
 - Todo lo de la línea 0.4: **xtool**, modo **Turbo / Cauteloso**, **equipos enlazados**, **control remoto** y **CLI para Linux**.

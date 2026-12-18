@@ -27,6 +27,7 @@ Esta tabla recoge los cambios que se hicieron con un asistente de IA (generació
 | Errores TLS por reloj del sistema | `src-tauri/src/auth.rs` | Generación de código |
 | CI: builds por tag, DMG Intel, publicación tolerante a fallos | `.github/workflows/ci.yml` | Generación de código |
 | **v0.4.x**: xtool, modo Turbo/Cauteloso, equipos enlazados, control remoto, CLI de Linux | `crates/odx-core/**`, `cli/**`, `src-tauri/src/link.rs`, `src-tauri/src/ai.rs`, `ui/v040.js` | Generación de código (módulos nuevos completos) |
+| **v0.4.2**: ajustes (anti-reposo, perfil, otras IAs) y adjuntos (PDF→Markdown, imágenes) | `src-tauri/src/extras.rs`, `src-tauri/src/attachments.rs`, `src-tauri/src/ai.rs`, `src-tauri/src/lib.rs`, `ui/v042.js`, `ui/app.js`, `ui/index.html`, `ui/styles.css` | Generación de código (módulos nuevos completos) |
 | Documentación, sitio web y archivos de comunidad | `README.md`, `docs/**`, `AI_DISCLOSURE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `.github/**` | Redacción y maquetación |
 
 Lo escrito a mano o sin uso conocido de IA:
@@ -44,6 +45,7 @@ En estas áreas un error puede afectar a la seguridad o a los datos del usuario.
 - **Criptografía y red entre equipos:** `crates/odx-core/src/crypto.rs`, `identity.rs`, `server.rs`, `client.rs`, `peers.rs`.
 - **Ejecución de comandos y terminal:** `crates/odx-core/src/runner.rs`, `xtool.rs`, `src-tauri/src/terminal.rs`, `ssh.rs`.
 - **Actualizador y descargas:** `src-tauri/src/updater.rs`, `node_runtime.rs`.
+- **Archivos adjuntos y claves de otras IAs:** `src-tauri/src/attachments.rs` (lectura de PDF y límites de rutas), `src-tauri/src/extras.rs` (claves en el llavero, proceso anti-reposo).
 
 ## Cómo reportar un bug (sobre todo en código generado por IA)
 

@@ -3060,3 +3060,239 @@ html[data-os="windows"] .win-btn--close:hover {
   font-size: 13px;
   line-height: 1.5;
 }
+
+/* ───────── 0.4.2 · Adjuntos en el chat ───────── */
+.attach-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.attach-anchor {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.attach-plus {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--nv-text);
+  font: 400 18px/1 var(--font);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.attach-plus:hover:not(:disabled) {
+  border-color: var(--nv-primary-16);
+  background: var(--nv-primary-08);
+  color: var(--nv-primary);
+}
+
+.attach-plus.is-busy {
+  animation: att-pulse 1s ease-in-out infinite;
+  cursor: progress;
+}
+
+@keyframes att-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.attach-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 40;
+  min-width: 270px;
+  padding: 4px;
+  border-radius: var(--r-lg);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+}
+
+.attach-menu button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  text-align: left;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--nv-text);
+  font: 13px/1.3 var(--font);
+  cursor: pointer;
+}
+
+.attach-menu button:hover {
+  background: var(--nv-hover);
+}
+
+.attach-menu button span:last-child {
+  display: flex;
+  flex-direction: column;
+}
+
+.attach-menu small {
+  color: var(--nv-muted);
+  font-size: 11px;
+}
+
+.attach-list {
+  flex: 1;
+  min-width: 0;
+}
+
+.att-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.att-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 340px;
+  height: 30px;
+  padding: 0 6px 0 4px;
+  border-radius: var(--r-md);
+  border: var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 12px;
+}
+
+.att-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+.att-ico {
+  font-size: 14px;
+  padding-left: 2px;
+}
+
+.att-name {
+  border: 0;
+  background: none;
+  color: var(--nv-text);
+  font: 500 12px/1 var(--font);
+  padding: 0;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.att-name:hover {
+  color: var(--nv-primary);
+  text-decoration: underline;
+}
+
+.att-meta {
+  color: var(--nv-muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.att-x {
+  border: 0;
+  background: none;
+  color: var(--nv-muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.att-x:hover {
+  color: var(--nv-danger);
+}
+
+.turn--user {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.turn--user .att-chips {
+  justify-content: flex-end;
+  max-width: 78%;
+}
+
+.att-preview {
+  display: grid;
+  place-items: center;
+  max-height: 70vh;
+  overflow: auto;
+}
+
+.att-preview img {
+  max-width: 100%;
+  max-height: 66vh;
+  border-radius: var(--r-md);
+}
+
+/* ───────── 0.4.2 · Ajustes ───────── */
+.x-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 4px 14px;
+  border-bottom: var(--line);
+}
+
+.x-section:last-child {
+  border-bottom: 0;
+}
+
+.x-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--nv-text);
+}
+
+.x-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.x-acct {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.x-actions {
+  flex-wrap: wrap;
+}
+
+.chip--xs {
+  height: 16px;
+  padding: 0 6px;
+  font-size: 10px;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
+.x-section > .input--sm,
+.x-section .field-stack > .input--sm {
+  flex: none;
+}
+
+.x-acct .acct-text .muted-xs {
+  white-space: normal;
+}

@@ -186,6 +186,11 @@ function allSelectableModels() {
     pushUnique({ id: "openai:gpt-4o", label: "ChatGPT GPT-4o (API)", provider: "openai", model: "gpt-4o", endpoint: null });
     pushUnique({ id: "openai:o3-mini", label: "ChatGPT o3-mini (API)", provider: "openai", model: "o3-mini", endpoint: null });
   }
+
+  // 4. Otras IAs conectadas en Ajustes (DeepSeek, Groq, Mistral, OpenRouter…)
+  if (typeof v042CompatModels === "function") {
+    for (const m of v042CompatModels()) pushUnique(m);
+  }
   return list;
 }
 
@@ -1719,6 +1724,8 @@ function renderLeftSidebar() {
     renderXtoolSide(body);
   } else if (state.sideTab === "devices") {
     renderDevicesSide(body);
+  } else if (state.sideTab === "settings") {
+    renderSettingsSide(body);
   } else if (state.sideTab === "accounts") {
     const cl = state.auth?.claude;
     const cg = state.auth?.chatgpt;
@@ -2255,6 +2262,7 @@ function renderTurnHtml(m, idx) {
   if (m.role === "user") {
     return `
       <div class="turn--user">
+        ${typeof v042AttachmentChipsHtml === "function" ? v042AttachmentChipsHtml(m.attachments) : ""}
         <div class="user-bubble">${escapeHtml(m.content)}</div>
       </div>
     `;
@@ -2431,6 +2439,8 @@ function renderMessagesIntoContainer(box, emptyHtml) {
     });
   });
 
+  if (typeof v042BindMessageAttachments === "function") v042BindMessageAttachments(box);
+
   box.querySelectorAll("details[data-phase-key]").forEach((el) => {
     const k = el.dataset.phaseKey;
     if (phaseState.has(k)) el.open = phaseState.get(k);
@@ -2506,14 +2516,18 @@ function buildSystemContext({ lite = false } = {}) {
 
 async function sendChatOrOrchestrate(inputId = "chat-input") {
   const input = document.getElementById(inputId);
-  const promptText = input?.value.trim();
-  if (!promptText) return;
+  const typed = input?.value.trim() || "";
+  const hasPending = inputId === "chat-input" && typeof v042 !== "undefined" && v042.pending.length > 0;
+  if (!typed && !hasPending) return;
+  const attachments = hasPending && typeof v042TakeAttachments === "function" ? v042TakeAttachments() : [];
+  const promptText =
+    typed || (attachments.some((a) => a.kind === "image") ? "Describe y analiza lo adjunto." : "Resume y analiza el documento adjunto.");
 
   const runId = `run_${Date.now()}`;
   state.activeRunId = runId;
   document.body.classList.add("ai-busy");
   input.value = "";
-  state.messages.push({ role: "user", content: promptText, label: "Tú", time: nowTime() });
+  state.messages.push({ role: "user", content: promptText, label: "Tú", time: nowTime(), ...(attachments.length ? { attachments } : {}) });
   persistActiveConversation().catch(() => {});
 
   document.getElementById("btn-ai-stop")?.classList.remove("hidden");
@@ -2544,7 +2558,7 @@ async function sendChatOrOrchestrate(inputId = "chat-input") {
         .slice(0, -1)
         .filter((m) => m.role === "user" || m.role === "assistant")
         .slice(lite ? -6 : -10)
-        .map((m) => ({ role: m.role, content: m.content }));
+        .map((m) => ({ role: m.role, content: m.content, attachments: m.attachments || [] }));
 
       await invoke("ai_chat_stream", {
         runId,
@@ -2602,6 +2616,7 @@ async function sendChatOrOrchestrate(inputId = "chat-input") {
         systemContext: sysCtx,
         projectRoot: state.workspaceRoot,
         fallbacks: orchFallbacks,
+        attachments,
       });
     }
   } catch (err) {
@@ -2637,6 +2652,8 @@ function openCommandPalette(initialPrefix = "") {
     { label: "> Iniciar sesión (Navegador)", run: () => setSidebarTab("accounts") },
     { label: "> Equipos enlazados y teléfono", run: () => setSidebarTab("devices") },
     { label: "> Apps para iPhone (xtool)", run: () => setSidebarTab("xtool") },
+    { label: "> Ajustes (reposo, perfil y otras IAs)", run: () => setSidebarTab("settings") },
+    { label: "> Adjuntar archivo al chat", run: () => typeof pickAttachments === "function" && pickAttachments(null) },
     { label: "> Cambiar modo Turbo / Cauteloso", run: () => setAccessMode(v040.mode === "turbo" ? "cauteloso" : "turbo") },
   ];
 
@@ -3118,6 +3135,7 @@ async function init() {
     .catch(() => {});
   checkForUpdates(false).catch(() => {});
   if (typeof v040Init === "function") v040Init().catch(() => {});
+  if (typeof v042Init === "function") v042Init().catch(() => {});
   await refreshDiscoveryAndAuth();
 }
 

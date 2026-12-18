@@ -7,6 +7,7 @@ use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::oneshot;
 
+use crate::attachments::{self, Attachment};
 use crate::auth::{ensure_npm_cli, keychain_get};
 use crate::discovery::{build_async_cli_command, which_cli};
 use crate::gentle::compile_gentle_prompt;
@@ -92,10 +93,59 @@ pub fn access_mode_prompt(mode: odx_core::settings::AccessMode) -> &'static str 
 
 fn with_access_mode(system: String) -> String {
     let block = access_mode_prompt(access_mode());
-    if system.trim().is_empty() {
-        block.to_string()
+    let profile = crate::extras::profile_prompt();
+    let mut parts: Vec<String> = Vec::new();
+    if !system.trim().is_empty() {
+        parts.push(system);
+    }
+    if !profile.is_empty() {
+        parts.push(profile);
+    }
+    parts.push(block.to_string());
+    parts.join("\n\n")
+}
+
+/// Añade a cada mensaje el Markdown de sus documentos adjuntos (los PDF ya
+/// están convertidos). Las imágenes se quedan en `attachments`.
+pub fn expand_documents(messages: Vec<ChatMessage>) -> Vec<ChatMessage> {
+    let mut budget = attachments::new_budget();
+    // Del más reciente al más antiguo: lo último que se adjuntó tiene prioridad.
+    let mut out: Vec<ChatMessage> = messages
+        .into_iter()
+        .rev()
+        .map(|mut m| {
+            if m.attachments.iter().any(|a| a.kind == "document") {
+                m.content =
+                    attachments::content_with_documents(&m.content, &m.attachments, &mut budget);
+            }
+            m
+        })
+        .collect();
+    out.reverse();
+    out
+}
+
+/// Imágenes de un mensaje como (mime, base64).
+fn message_images(m: &ChatMessage) -> Vec<(String, String)> {
+    m.attachments
+        .iter()
+        .filter_map(|a| attachments::image_base64(a).map(|b| (a.mime.clone(), b)))
+        .collect()
+}
+
+fn image_paths_note(m: &ChatMessage) -> String {
+    let paths: Vec<String> = m
+        .attachments
+        .iter()
+        .filter_map(attachments::image_path)
+        .collect();
+    if paths.is_empty() {
+        String::new()
     } else {
-        format!("{system}\n\n{block}")
+        format!(
+            "\n[Imágenes adjuntas: ábrelas desde estas rutas para verlas]\n{}",
+            paths.join("\n")
+        )
     }
 }
 
@@ -264,6 +314,18 @@ async fn run_with_fallback(
 pub struct ChatMessage {
     pub role: String,
     pub content: String,
+    #[serde(default)]
+    pub attachments: Vec<Attachment>,
+}
+
+impl ChatMessage {
+    pub fn user(content: String) -> Self {
+        Self {
+            role: "user".into(),
+            content,
+            attachments: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -318,6 +380,7 @@ impl AiManager {
         }
 
         let _root_guard = RunRootGuard::new(&run_id, project_root.as_deref());
+        let messages = expand_documents(messages);
         let full_system = with_access_mode(if lite {
             compose_lite_system_prompt(&system_context)
         } else {
@@ -386,7 +449,20 @@ impl AiManager {
         system_context: String,
         project_root: Option<String>,
         fallbacks: Vec<ModelTarget>,
+        attached: Vec<Attachment>,
     ) -> Result<(), String> {
+        // Documentos (en Markdown) y rutas de imágenes van dentro de la solicitud.
+        let prompt = {
+            let mut budget = attachments::new_budget();
+            let m = ChatMessage {
+                role: "user".into(),
+                content: prompt,
+                attachments: attached,
+            };
+            let with_docs =
+                attachments::content_with_documents(&m.content, &m.attachments, &mut budget);
+            format!("{with_docs}{}", image_paths_note(&m))
+        };
         let (tx, mut rx) = oneshot::channel::<()>();
         {
             let mut guard = self.cancels.lock().unwrap_or_else(|e| e.into_inner());
@@ -404,12 +480,9 @@ impl AiManager {
             "orchestrator",
             format!("Fase 1/3 Planner: {} ({})", planner.provider, planner.model),
         );
-        let plan_msgs = vec![ChatMessage {
-            role: "user".into(),
-            content: format!(
+        let plan_msgs = vec![ChatMessage::user(format!(
                 "Actúa como Arquitecto Planificador. Analiza el contexto del proyecto y entrega un plan numerado conciso (archivos a tocar y pasos exactos) para resolver:\n\n{prompt}"
-            ),
-        }];
+            ))];
 
         let plan_sys = compose_system_prompt(&base_sys, Some("planner"), project_root.as_deref());
         let plan_res = tokio::select! {
@@ -441,12 +514,9 @@ impl AiManager {
                 executor.provider, executor.model
             ),
         );
-        let exec_msgs = vec![ChatMessage {
-            role: "user".into(),
-            content: format!(
+        let exec_msgs = vec![ChatMessage::user(format!(
                 "Actúa como Ingeniero Ejecutor. Sigue este plan al pie de la letra:\n\n{plan_text}\n\nSolicitud original:\n{prompt}\n\nCuando generes archivos completos o modificados, envuélvelos opcionalmente así:\n<<<FILE:ruta/relativa.ext>>>\n(código completo)\n<<<END>>>"
-            ),
-        }];
+            ))];
 
         let exec_sys = compose_system_prompt(&base_sys, Some("executor"), project_root.as_deref());
         let exec_res = tokio::select! {
@@ -486,12 +556,9 @@ impl AiManager {
                 "orchestrator",
                 format!("Fase 3/3 Reviewer: {} ({})", rev.provider, rev.model),
             );
-            let rev_msgs = vec![ChatMessage {
-                role: "user".into(),
-                content: format!(
+            let rev_msgs = vec![ChatMessage::user(format!(
                     "Actúa como Revisor Senior. Audita la implementación propuesta en busca de bugs, seguridad o regresiones:\n\n{exec_text}"
-                ),
-            }];
+                ))];
 
             let rev_sys =
                 compose_system_prompt(&base_sys, Some("reviewer"), project_root.as_deref());
@@ -594,6 +661,21 @@ async fn run_provider_stream(
             )
             .await
         }
+        "compat" => {
+            let account = target.endpoint.as_deref().unwrap_or_default();
+            let (url, key) = crate::extras::compat_endpoint(account)?;
+            stream_openai_compat(
+                app,
+                run_id,
+                stage,
+                &url,
+                key,
+                &target.model,
+                messages,
+                system_prompt,
+            )
+            .await
+        }
         "local_openai" => {
             let base = target
                 .endpoint
@@ -637,7 +719,7 @@ async fn run_provider_stream(
 fn build_cli_prompt(messages: &[ChatMessage], system_prompt: &str) -> String {
     let user_prompt = messages
         .iter()
-        .map(|m| format!("{}: {}", m.role, m.content))
+        .map(|m| format!("{}: {}{}", m.role, m.content, image_paths_note(m)))
         .collect::<Vec<_>>()
         .join("\n\n");
     if system_prompt.trim().is_empty() {
@@ -901,12 +983,7 @@ async fn stream_agy_cli(
             apply_access(&mut cmd, "agy", run_id);
             stream_cli_lines(app, run_id, stage, cmd, "Gemini / Antigravity").await
         } else {
-            let mut args = vec![
-                "-p",
-                "--output-format",
-                "text",
-                "--disable-slash-commands",
-            ];
+            let mut args = vec!["-p", "--output-format", "text", "--disable-slash-commands"];
             if !resolved_model.trim().is_empty() && resolved_model != "default" {
                 args.push("--model");
                 args.push(resolved_model.as_str());
@@ -956,7 +1033,23 @@ async fn stream_anthropic(
     let client = reqwest::Client::new();
     let msgs: Vec<serde_json::Value> = messages
         .iter()
-        .map(|m| serde_json::json!({ "role": m.role, "content": m.content }))
+        .map(|m| {
+            let imgs = message_images(m);
+            if imgs.is_empty() {
+                return serde_json::json!({ "role": m.role, "content": m.content });
+            }
+            let mut parts: Vec<serde_json::Value> = imgs
+                .into_iter()
+                .map(|(mime, data)| {
+                    serde_json::json!({
+                        "type": "image",
+                        "source": { "type": "base64", "media_type": mime, "data": data }
+                    })
+                })
+                .collect();
+            parts.push(serde_json::json!({ "type": "text", "text": m.content }));
+            serde_json::json!({ "role": m.role, "content": parts })
+        })
         .collect();
 
     let body = serde_json::json!({
@@ -1034,7 +1127,12 @@ async fn stream_gemini(
             } else {
                 "user"
             };
-            serde_json::json!({ "role": role, "parts": [{ "text": m.content }] })
+            let mut parts: Vec<serde_json::Value> = message_images(m)
+                .into_iter()
+                .map(|(mime, data)| serde_json::json!({ "inline_data": { "mime_type": mime, "data": data } }))
+                .collect();
+            parts.push(serde_json::json!({ "text": m.content }));
+            serde_json::json!({ "role": role, "parts": parts })
         })
         .collect();
 
@@ -1105,7 +1203,19 @@ async fn stream_openai_compat(
 ) -> Result<String, String> {
     let mut msgs = vec![serde_json::json!({ "role": "system", "content": system_prompt })];
     for m in messages {
-        msgs.push(serde_json::json!({ "role": m.role, "content": m.content }));
+        let imgs = message_images(m);
+        if imgs.is_empty() {
+            msgs.push(serde_json::json!({ "role": m.role, "content": m.content }));
+        } else {
+            let mut parts = vec![serde_json::json!({ "type": "text", "text": m.content })];
+            for (mime, data) in imgs {
+                parts.push(serde_json::json!({
+                    "type": "image_url",
+                    "image_url": { "url": format!("data:{mime};base64,{data}") }
+                }));
+            }
+            msgs.push(serde_json::json!({ "role": m.role, "content": parts }));
+        }
     }
 
     let body = serde_json::json!({
@@ -1178,7 +1288,12 @@ async fn stream_ollama(
 ) -> Result<String, String> {
     let mut msgs = vec![serde_json::json!({ "role": "system", "content": system_prompt })];
     for m in messages {
-        msgs.push(serde_json::json!({ "role": m.role, "content": m.content }));
+        let imgs: Vec<String> = message_images(m).into_iter().map(|(_, d)| d).collect();
+        if imgs.is_empty() {
+            msgs.push(serde_json::json!({ "role": m.role, "content": m.content }));
+        } else {
+            msgs.push(serde_json::json!({ "role": m.role, "content": m.content, "images": imgs }));
+        }
     }
 
     let body = serde_json::json!({

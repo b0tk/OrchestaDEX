@@ -47,11 +47,16 @@
 | Linux | `.deb` o `.AppImage` (y `orchestadex-cli-linux-x86_64.tar.gz` en la línea 0.4) |
 
 - **Estable (0.3.x):** [último release](https://github.com/b0tk/OrchestaDEX/releases/latest).
-- **Línea nueva (0.4.x):** xtool, modo Turbo/Cauteloso, equipos enlazados, control remoto y CLI de Linux. Está en la [lista de releases](https://github.com/b0tk/OrchestaDEX/releases).
+- **Línea nueva (0.4.x, última 0.4.2):** ajustes con anti-reposo, perfil y otras IAs, adjuntos (PDF→Markdown e imágenes), xtool, modo Turbo/Cauteloso, equipos enlazados, control remoto y CLI de Linux. Está en la [lista de releases](https://github.com/b0tk/OrchestaDEX/releases).
 
 > **macOS:** los builds usan firma ad-hoc. La primera vez, haz **clic derecho → Abrir** para autorizarlo en Gatekeeper.
 
 ---
+
+## Novedades 0.4.2
+
+- **Ajustes:** opción para que el Mac (o el PC) **no entre en reposo** mientras OrchestaDex está abierto, **perfil de usuario** con el área a la que te dedicas (se puede cargar desde un archivo) y **otras IAs**: DeepSeek, Groq, Mistral, OpenRouter, Grok, Perplexity o cualquier API compatible con OpenAI para chatear, y Manus, Gamma, Canva, Runway, HeyGen y más para vídeo, presentaciones, imagen y audio.
+- **Adjuntos en el chat:** botón **+** encima del cuadro de texto para añadir PDF, Markdown, texto e imágenes. Los PDF se convierten primero a Markdown y la IA consulta ese Markdown. Las imágenes se pueden pegar o arrastrar.
 
 ## Novedades de la línea 0.4 (0.4.1)
 
