@@ -4,7 +4,9 @@ Todos los cambios relevantes de OrchestaDex. El formato sigue [Keep a Changelog]
 
 Las notas detalladas y los instaladores de cada versión están en [Releases](https://github.com/b0tk/OrchestaDEX/releases).
 
-## [0.4.2] - 2026-12-18 (línea 0.4, rama `beta`)
+## [0.4.2] - 2026-12-18
+> **Nota de ramas:** desde esta versión `main` es la única rama de desarrollo y `beta` se eliminó. El trabajo paralelo de `beta` (`extras.rs`: chat compatible con OpenAI, Gamma, anti-reposo en Windows/Linux, pegar/arrastrar archivos) se conserva en la rama `archive/beta-0.4.2-extras` para integrarlo en una versión posterior.
+
 ### Añadido
 - **Ajustes** (botón *Ajustes* en la cabecera o paleta de comandos):
   - **Mantener el equipo despierto** mientras OrchestaDex esté abierto. En macOS usa `caffeinate -i -w <pid>`: se libera al desactivar la opción, al salir de la app y, si la app se cierra de golpe, `caffeinate` termina solo. La preferencia se recuerda entre arranques. En Windows y Linux aún no está disponible y la opción aparece desactivada.
