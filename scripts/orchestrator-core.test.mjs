@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  formatDocBlock,
+  buildMessageWithDocs,
+  buildHistoryContents,
+  providerSupportsImages,
+  canAddAttachment,
   DEFAULT_LAYOUT,
   togglePanel,
   openBottomView,
@@ -391,4 +396,65 @@ test("shouldHandleHeaderDblClickMaximize evita doble toggle con data-tauri-drag-
   // Entradas nulas o sin API DOM
   assert.equal(shouldHandleHeaderDblClickMaximize(null), false);
   assert.equal(shouldHandleHeaderDblClickMaximize({}), false);
+});
+
+// ───────────── Adjuntos del chat (0.4.2) ─────────────
+
+const doc = (name, md, extra = {}) => ({ name, markdown: md, ...extra });
+
+test("formatDocBlock marca nombre, formato y recorte, y escapa comillas", () => {
+  const b = formatDocBlock(doc('a"b.pdf', "# Hola", { pages: 3, truncated: true }));
+  assert.match(b, /^<documento nombre="a&quot;b\.pdf" formato="markdown" paginas="3" recortado="true">/);
+  assert.match(b, /# Hola\n<\/documento>$/);
+});
+
+test("buildMessageWithDocs sin documentos devuelve el texto intacto", () => {
+  assert.equal(buildMessageWithDocs("hola", []), "hola");
+  assert.equal(buildMessageWithDocs("hola", undefined), "hola");
+});
+
+test("buildMessageWithDocs antepone los documentos al texto", () => {
+  const out = buildMessageWithDocs("resume", [doc("n.md", "contenido")]);
+  assert.ok(out.indexOf("contenido") < out.indexOf("resume"));
+  assert.match(out, /Markdown/);
+});
+
+test("buildHistoryContents incluye documentos del historial dentro del presupuesto", () => {
+  const msgs = [
+    { role: "user", content: "mira", docs: [doc("viejo.md", "x".repeat(100))] },
+    { role: "assistant", content: "ok" },
+    { role: "user", content: "y ahora", docs: [doc("nuevo.md", "y".repeat(100))] },
+  ];
+  const out = buildHistoryContents(msgs, { budget: 150 });
+  assert.match(out[2].content, /nuevo\.md/);
+  assert.match(out[2].content, /y{100}/);
+  assert.doesNotMatch(out[0].content, /x{100}/);
+  assert.match(out[0].content, /omitido.*viejo\.md/s);
+});
+
+test("buildHistoryContents deja pasar mensajes sin documentos y respeta el límite", () => {
+  const msgs = [
+    { role: "user", content: "1" },
+    { role: "assistant", content: "2" },
+    { role: "user", content: "3" },
+  ];
+  const out = buildHistoryContents(msgs, { limit: 2 });
+  assert.deepEqual(out, [
+    { role: "assistant", content: "2" },
+    { role: "user", content: "3" },
+  ]);
+});
+
+test("providerSupportsImages solo acepta las APIs directas", () => {
+  for (const p of ["anthropic", "openai", "gemini", "ollama", "local_openai"]) assert.equal(providerSupportsImages(p), true, p);
+  for (const p of ["claude_cli", "codex_cli", "gemini_cli", "agy_cli", "", undefined]) assert.equal(providerSupportsImages(p), false, String(p));
+});
+
+test("canAddAttachment limita cantidad total e imágenes", () => {
+  const imgs = (n) => Array.from({ length: n }, (_, i) => ({ kind: "image", name: `i${i}` }));
+  assert.equal(canAddAttachment([], { kind: "pdf", name: "a.pdf" }).ok, true);
+  assert.equal(canAddAttachment(imgs(4), { kind: "image", name: "x" }).ok, false);
+  const many = Array.from({ length: 6 }, (_, i) => ({ kind: "markdown", name: `m${i}` }));
+  assert.equal(canAddAttachment(many, { kind: "markdown", name: "z" }).ok, false);
+  assert.equal(canAddAttachment([{ kind: "pdf", name: "a.pdf" }], { kind: "pdf", name: "a.pdf" }).ok, false);
 });

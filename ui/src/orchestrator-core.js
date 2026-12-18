@@ -687,3 +687,76 @@ export function shouldHandleHeaderDblClickMaximize(target) {
   }
   return true;
 }
+
+// ───────────── Adjuntos del chat (0.4.2) ─────────────
+// Los PDF llegan ya convertidos a Markdown desde Rust; aquí solo se arma el texto
+// que ve la IA. Las imágenes viajan aparte (base64) y no pasan por estas funciones.
+
+export const MAX_ATTACHMENTS = 6;
+export const MAX_IMAGE_ATTACHMENTS = 4;
+/** Caracteres de Markdown que se reenvían en total al reconstruir el historial. */
+export const DOC_HISTORY_CHAR_BUDGET = 150_000;
+
+const attr = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+
+export function formatDocBlock(doc) {
+  const pages = doc.pages ? ` paginas="${Number(doc.pages)}"` : "";
+  const cut = doc.truncated ? ` recortado="true"` : "";
+  return `<documento nombre="${attr(doc.name)}" formato="markdown"${pages}${cut}>\n${doc.markdown ?? ""}\n</documento>`;
+}
+
+export function buildMessageWithDocs(text, docs) {
+  if (!Array.isArray(docs) || docs.length === 0) return text;
+  const blocks = docs.map(formatDocBlock).join("\n\n");
+  return `Documentos adjuntos (convertidos a Markdown):\n\n${blocks}\n\n${text}`;
+}
+
+/**
+ * Historial para el modelo. Los documentos se reenvían de los mensajes más
+ * recientes a los más antiguos hasta agotar el presupuesto; el resto se
+ * sustituye por una nota para no desbordar el contexto.
+ */
+export function buildHistoryContents(messages, { limit = 10, budget = DOC_HISTORY_CHAR_BUDGET } = {}) {
+  const recent = messages.filter((m) => m.role === "user" || m.role === "assistant").slice(-limit);
+  let left = budget;
+  const out = new Array(recent.length);
+  for (let i = recent.length - 1; i >= 0; i--) {
+    const m = recent[i];
+    const docs = Array.isArray(m.docs) ? m.docs : [];
+    const kept = [];
+    const dropped = [];
+    for (const d of docs) {
+      const size = (d.markdown ?? "").length;
+      if (size <= left) {
+        kept.push(d);
+        left -= size;
+      } else {
+        dropped.push(d.name);
+      }
+    }
+    let content = buildMessageWithDocs(m.content, kept);
+    if (dropped.length) {
+      content = `[Adjunto omitido por límite de contexto: ${dropped.join(", ")}]\n\n${content}`;
+    }
+    out[i] = { role: m.role, content };
+  }
+  return out;
+}
+
+/** Espejo de `provider_supports_images` (Rust): solo las APIs directas aceptan imágenes. */
+export function providerSupportsImages(provider) {
+  return ["anthropic", "openai", "gemini", "ollama", "local_openai"].includes(provider);
+}
+
+export function canAddAttachment(current, next) {
+  if (current.length >= MAX_ATTACHMENTS) {
+    return { ok: false, reason: `Máximo ${MAX_ATTACHMENTS} adjuntos por mensaje.` };
+  }
+  if (next.kind === "image" && current.filter((a) => a.kind === "image").length >= MAX_IMAGE_ATTACHMENTS) {
+    return { ok: false, reason: `Máximo ${MAX_IMAGE_ATTACHMENTS} imágenes por mensaje.` };
+  }
+  if (current.some((a) => a.name === next.name && a.kind === next.kind)) {
+    return { ok: false, reason: `«${next.name}» ya está adjunto.` };
+  }
+  return { ok: true };
+}

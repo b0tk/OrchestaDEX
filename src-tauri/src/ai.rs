@@ -264,6 +264,105 @@ async fn run_with_fallback(
 pub struct ChatMessage {
     pub role: String,
     pub content: String,
+    /// Imágenes adjuntas (solo el mensaje actual). Base64 sin prefijo `data:`.
+    #[serde(default)]
+    pub images: Vec<ImagePart>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ImagePart {
+    pub mime: String,
+    pub data: String,
+}
+
+/// APIs directas con entrada de imágenes. Las CLIs de IA no las admiten.
+pub fn provider_supports_images(provider: &str) -> bool {
+    matches!(provider, "anthropic" | "openai" | "gemini" | "ollama" | "local_openai")
+}
+
+/// Con imágenes en el mensaje: la IA elegida debe admitirlas y se descartan
+/// las alternativas que no. Error claro si la principal no puede.
+pub fn filter_for_images(
+    primary: &ModelTarget,
+    fallbacks: &[ModelTarget],
+) -> Result<Vec<ModelTarget>, String> {
+    if !provider_supports_images(&primary.provider) {
+        return Err(format!(
+            "{} no admite imágenes. Elige un modelo de Anthropic, OpenAI, Gemini u Ollama con API (no la CLI) o quita la imagen.",
+            primary.label.clone().unwrap_or_else(|| primary.model.clone())
+        ));
+    }
+    Ok(fallbacks
+        .iter()
+        .filter(|t| provider_supports_images(&t.provider))
+        .cloned()
+        .collect())
+}
+
+fn anthropic_message_json(m: &ChatMessage) -> serde_json::Value {
+    if m.images.is_empty() {
+        return serde_json::json!({ "role": m.role, "content": m.content });
+    }
+    let mut parts: Vec<serde_json::Value> = m
+        .images
+        .iter()
+        .map(|i| {
+            serde_json::json!({
+                "type": "image",
+                "source": { "type": "base64", "media_type": i.mime, "data": i.data }
+            })
+        })
+        .collect();
+    parts.push(serde_json::json!({ "type": "text", "text": m.content }));
+    serde_json::json!({ "role": m.role, "content": parts })
+}
+
+fn openai_message_json(m: &ChatMessage) -> serde_json::Value {
+    if m.images.is_empty() {
+        return serde_json::json!({ "role": m.role, "content": m.content });
+    }
+    let mut parts = vec![serde_json::json!({ "type": "text", "text": m.content })];
+    for i in &m.images {
+        parts.push(serde_json::json!({
+            "type": "image_url",
+            "image_url": { "url": format!("data:{};base64,{}", i.mime, i.data) }
+        }));
+    }
+    serde_json::json!({ "role": m.role, "content": parts })
+}
+
+fn ollama_message_json(m: &ChatMessage) -> serde_json::Value {
+    let mut v = serde_json::json!({ "role": m.role, "content": m.content });
+    if !m.images.is_empty() {
+        v["images"] = serde_json::Value::Array(
+            m.images.iter().map(|i| serde_json::Value::String(i.data.clone())).collect(),
+        );
+    }
+    v
+}
+
+fn gemini_content_json(m: &ChatMessage) -> serde_json::Value {
+    let role = if m.role == "assistant" { "model" } else { "user" };
+    let mut parts: Vec<serde_json::Value> = m
+        .images
+        .iter()
+        .map(|i| serde_json::json!({ "inline_data": { "mime_type": i.mime, "data": i.data } }))
+        .collect();
+    parts.push(serde_json::json!({ "text": m.content }));
+    serde_json::json!({ "role": role, "parts": parts })
+}
+
+/// Añade el perfil del usuario (si lo definió) al prompt de sistema.
+pub fn append_profile(system: String, profile: &crate::prefs::UserProfile) -> String {
+    match profile.prompt_block() {
+        None => system,
+        Some(block) if system.trim().is_empty() => block,
+        Some(block) => format!("{system}\n\n{block}"),
+    }
+}
+
+fn with_profile(system: String) -> String {
+    append_profile(system, &crate::prefs::load().profile)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -311,6 +410,14 @@ impl AiManager {
         lite: bool,
         fallbacks: Vec<ModelTarget>,
     ) -> Result<String, String> {
+        // Si el mensaje trae imágenes, solo se pueden usar IAs que las admitan.
+        let has_images = messages.iter().any(|m| !m.images.is_empty());
+        let fallbacks = if has_images {
+            filter_for_images(&target, &fallbacks)?
+        } else {
+            fallbacks
+        };
+
         let (tx, rx) = oneshot::channel::<()>();
         {
             let mut guard = self.cancels.lock().unwrap_or_else(|e| e.into_inner());
@@ -318,11 +425,11 @@ impl AiManager {
         }
 
         let _root_guard = RunRootGuard::new(&run_id, project_root.as_deref());
-        let full_system = with_access_mode(if lite {
+        let full_system = with_profile(with_access_mode(if lite {
             compose_lite_system_prompt(&system_context)
         } else {
             compose_system_prompt(&system_context, Some("chat"), project_root.as_deref())
-        });
+        }));
 
         emit_log(
             &app,
@@ -394,7 +501,7 @@ impl AiManager {
         }
 
         let _root_guard = RunRootGuard::new(&run_id, project_root.as_deref());
-        let base_sys = with_access_mode(system_context);
+        let base_sys = with_profile(with_access_mode(system_context));
 
         // Stage 1: Planner
         emit_chunk(&app, &run_id, "planner", "", false, None);
@@ -409,6 +516,7 @@ impl AiManager {
             content: format!(
                 "Actúa como Arquitecto Planificador. Analiza el contexto del proyecto y entrega un plan numerado conciso (archivos a tocar y pasos exactos) para resolver:\n\n{prompt}"
             ),
+            images: vec![],
         }];
 
         let plan_sys = compose_system_prompt(&base_sys, Some("planner"), project_root.as_deref());
@@ -446,6 +554,7 @@ impl AiManager {
             content: format!(
                 "Actúa como Ingeniero Ejecutor. Sigue este plan al pie de la letra:\n\n{plan_text}\n\nSolicitud original:\n{prompt}\n\nCuando generes archivos completos o modificados, envuélvelos opcionalmente así:\n<<<FILE:ruta/relativa.ext>>>\n(código completo)\n<<<END>>>"
             ),
+            images: vec![],
         }];
 
         let exec_sys = compose_system_prompt(&base_sys, Some("executor"), project_root.as_deref());
@@ -491,6 +600,7 @@ impl AiManager {
                 content: format!(
                     "Actúa como Revisor Senior. Audita la implementación propuesta en busca de bugs, seguridad o regresiones:\n\n{exec_text}"
                 ),
+                images: vec![],
             }];
 
             let rev_sys =
@@ -954,10 +1064,7 @@ async fn stream_anthropic(
     let key = keychain_get("anthropic")
         .ok_or_else(|| "Falta API Key de Anthropic (Claude) en IAs y Cuentas.".to_string())?;
     let client = reqwest::Client::new();
-    let msgs: Vec<serde_json::Value> = messages
-        .iter()
-        .map(|m| serde_json::json!({ "role": m.role, "content": m.content }))
-        .collect();
+    let msgs: Vec<serde_json::Value> = messages.iter().map(anthropic_message_json).collect();
 
     let body = serde_json::json!({
         "model": model,
@@ -1026,17 +1133,7 @@ async fn stream_gemini(
         return Err("Conecta Google o ingresa una Gemini API Key en IAs y Cuentas.".to_string());
     }
 
-    let contents: Vec<serde_json::Value> = messages
-        .iter()
-        .map(|m| {
-            let role = if m.role == "assistant" {
-                "model"
-            } else {
-                "user"
-            };
-            serde_json::json!({ "role": role, "parts": [{ "text": m.content }] })
-        })
-        .collect();
+    let contents: Vec<serde_json::Value> = messages.iter().map(gemini_content_json).collect();
 
     let body = serde_json::json!({
         "system_instruction": { "parts": [{ "text": system_prompt }] },
@@ -1105,7 +1202,7 @@ async fn stream_openai_compat(
 ) -> Result<String, String> {
     let mut msgs = vec![serde_json::json!({ "role": "system", "content": system_prompt })];
     for m in messages {
-        msgs.push(serde_json::json!({ "role": m.role, "content": m.content }));
+        msgs.push(openai_message_json(m));
     }
 
     let body = serde_json::json!({
@@ -1178,7 +1275,7 @@ async fn stream_ollama(
 ) -> Result<String, String> {
     let mut msgs = vec![serde_json::json!({ "role": "system", "content": system_prompt })];
     for m in messages {
-        msgs.push(serde_json::json!({ "role": m.role, "content": m.content }));
+        msgs.push(ollama_message_json(m));
     }
 
     let body = serde_json::json!({
@@ -1283,6 +1380,92 @@ mod tests {
             endpoint: None,
             label: None,
         }
+    }
+
+    fn msg(images: Vec<ImagePart>) -> ChatMessage {
+        ChatMessage { role: "user".into(), content: "hola".into(), images }
+    }
+    fn img() -> ImagePart {
+        ImagePart { mime: "image/png".into(), data: "QUJD".into() }
+    }
+
+    #[test]
+    fn sin_imagenes_el_contenido_sigue_siendo_texto_plano() {
+        assert_eq!(anthropic_message_json(&msg(vec![]))["content"], "hola");
+        assert_eq!(openai_message_json(&msg(vec![]))["content"], "hola");
+        assert!(ollama_message_json(&msg(vec![])).get("images").is_none());
+        assert_eq!(gemini_content_json(&msg(vec![]))["parts"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn anthropic_envia_bloques_image_base64() {
+        let v = anthropic_message_json(&msg(vec![img()]));
+        let c = v["content"].as_array().unwrap();
+        assert_eq!(c[0]["type"], "image");
+        assert_eq!(c[0]["source"]["type"], "base64");
+        assert_eq!(c[0]["source"]["media_type"], "image/png");
+        assert_eq!(c[0]["source"]["data"], "QUJD");
+        assert_eq!(c[1]["type"], "text");
+    }
+
+    #[test]
+    fn openai_envia_image_url_data_uri() {
+        let v = openai_message_json(&msg(vec![img()]));
+        let c = v["content"].as_array().unwrap();
+        assert_eq!(c[0]["type"], "text");
+        assert_eq!(c[1]["type"], "image_url");
+        assert_eq!(c[1]["image_url"]["url"], "data:image/png;base64,QUJD");
+    }
+
+    #[test]
+    fn ollama_envia_images_sin_prefijo() {
+        let v = ollama_message_json(&msg(vec![img()]));
+        assert_eq!(v["images"][0], "QUJD");
+        assert_eq!(v["content"], "hola");
+    }
+
+    #[test]
+    fn gemini_envia_inline_data() {
+        let v = gemini_content_json(&msg(vec![img()]));
+        let parts = v["parts"].as_array().unwrap();
+        assert_eq!(parts[0]["inline_data"]["mime_type"], "image/png");
+        assert_eq!(parts[0]["inline_data"]["data"], "QUJD");
+        assert_eq!(parts[1]["text"], "hola");
+    }
+
+    #[test]
+    fn solo_las_apis_directas_admiten_imagenes() {
+        for p in ["anthropic", "openai", "gemini", "ollama", "local_openai"] {
+            assert!(provider_supports_images(p), "{p}");
+        }
+        for p in ["claude_cli", "codex_cli", "gemini_cli", "agy_cli"] {
+            assert!(!provider_supports_images(p), "{p}");
+        }
+    }
+
+    #[test]
+    fn imagen_con_ia_sin_soporte_da_error_claro() {
+        let primary = t("claude_cli", "x");
+        let err = filter_for_images(&primary, &[]).unwrap_err();
+        assert!(err.contains("no admite imágenes"), "{err}");
+    }
+
+    #[test]
+    fn imagen_descarta_fallbacks_sin_soporte() {
+        let primary = t("anthropic", "a");
+        let fb = vec![t("claude_cli", "c"), t("openai", "o")];
+        let out = filter_for_images(&primary, &fb).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].provider, "openai");
+    }
+
+    #[test]
+    fn el_perfil_se_agrega_al_prompt_de_sistema() {
+        let p = crate::prefs::UserProfile { name: "Ana".into(), field: "Derecho".into(), notes: "".into() };
+        let out = append_profile("base".into(), &p);
+        assert!(out.starts_with("base"));
+        assert!(out.contains("Área profesional: Derecho"));
+        assert_eq!(append_profile("base".into(), &Default::default()), "base");
     }
 
     #[test]

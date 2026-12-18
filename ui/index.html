@@ -25,7 +25,8 @@
         <div class="header-right">
           <button id="btn-new-chat" class="btn-chip hidden" type="button" title="Nueva conversación">+ Nueva</button>
           <button id="btn-header-accounts" class="btn-chip" type="button" title="Cuentas e IAs">Cuentas</button>
-          <button id="btn-check-update" class="btn-chip" type="button" title="Buscar actualizaciones">v0.4.0</button>
+          <button id="btn-header-settings" class="btn-chip" type="button" title="Ajustes: mantener despierto, perfil y conexiones">Ajustes</button>
+          <button id="btn-check-update" class="btn-chip" type="button" title="Buscar actualizaciones">v0.4.2</button>
           <button id="btn-command-center" class="icon-btn" type="button" title="Buscar archivos o comandos (⌘P)">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>
           </button>
@@ -99,6 +100,11 @@
                     <select id="select-reviewer" class="model-select model-select--sm"></select>
                   </div>
                 </div>
+              </div>
+
+              <div class="attach-row">
+                <button id="btn-attach" class="attach-plus" type="button" title="Adjuntar PDF, Markdown o imágenes" aria-label="Adjuntar archivos">+</button>
+                <div id="attach-chips" class="attach-chips" aria-live="polite"></div>
               </div>
 
               <textarea
@@ -223,5 +229,6 @@
     <script src="./dist/vendor.bundle.js"></script>
     <script src="./app.js"></script>
     <script src="./v040.js"></script>
+    <script src="./v042.js"></script>
   </body>
 </html>

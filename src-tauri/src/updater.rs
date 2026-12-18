@@ -446,13 +446,20 @@ fn relaunch(app: &AppHandle, shell_cmd: &str) {
     });
 }
 
-pub fn open_external_url(url: &str) -> Result<(), String> {
+pub fn is_allowed_external_url(url: &str) -> bool {
     let clean = url.trim();
-    let allowed = clean.starts_with("https://github.com/b0tk/OrchestaDEX")
+    clean.starts_with("https://github.com/b0tk/OrchestaDEX")
         || clean.starts_with("https://objects.githubusercontent.com/")
         || clean.starts_with("https://release-assets.githubusercontent.com/")
-        || clean.starts_with("https://nodejs.org/");
-    if !allowed {
+        || clean.starts_with("https://nodejs.org/")
+        // Conectores (0.4.2): tareas de Manus y su documentación.
+        || clean.starts_with("https://manus.im/app/")
+        || clean.starts_with("https://open.manus.ai/docs/")
+}
+
+pub fn open_external_url(url: &str) -> Result<(), String> {
+    let clean = url.trim();
+    if !is_allowed_external_url(clean) {
         return Err("URL externa no permitida.".to_string());
     }
     open::that(clean).map_err(|e| format!("No se pudo abrir la URL: {e}"))
@@ -461,6 +468,19 @@ pub fn open_external_url(url: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn external_urls_allowlist() {
+        assert!(is_allowed_external_url("https://github.com/b0tk/OrchestaDEX/releases/tag/v0.4.2"));
+        assert!(is_allowed_external_url("https://manus.im/app/abc123"));
+        assert!(is_allowed_external_url("https://open.manus.ai/docs/v2"));
+        // Prefijos engañosos y esquemas no permitidos.
+        assert!(!is_allowed_external_url("https://manus.im.evil.example/app/x"));
+        assert!(!is_allowed_external_url("https://manus.im/login"));
+        assert!(!is_allowed_external_url("http://manus.im/app/abc"));
+        assert!(!is_allowed_external_url("https://open.manus.ai.evil.example/docs/"));
+        assert!(!is_allowed_external_url("file:///etc/passwd"));
+    }
 
     #[test]
     fn test_parse_semver_and_compare() {
