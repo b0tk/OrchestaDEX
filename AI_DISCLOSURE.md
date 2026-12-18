@@ -27,6 +27,7 @@ Esta tabla recoge los cambios que se hicieron con un asistente de IA (generació
 | Errores TLS por reloj del sistema | `src-tauri/src/auth.rs` | Generación de código |
 | CI: builds por tag, DMG Intel, publicación tolerante a fallos | `.github/workflows/ci.yml` | Generación de código |
 | **v0.4.x**: xtool, modo Turbo/Cauteloso, equipos enlazados, control remoto, CLI de Linux | `crates/odx-core/**`, `cli/**`, `src-tauri/src/link.rs`, `src-tauri/src/ai.rs`, `ui/v040.js` | Generación de código (módulos nuevos completos) |
+| **v0.4.2**: ajustes (mantener despierto, perfil, conexiones), adjuntos en el chat (PDF → Markdown, imágenes), conector de Manus | `src-tauri/src/attachments.rs`, `keepawake.rs`, `prefs.rs`, `connectors.rs`, `ai.rs`, `lib.rs`, `updater.rs`, `ui/v042.js`, `ui/src/orchestrator-core.js`, `ui/app.js`, `ui/index.html`, `ui/styles.css`, tests asociados | Generación de código (módulos nuevos completos) con pruebas escritas junto al código |
 | Documentación, sitio web y archivos de comunidad | `README.md`, `docs/**`, `AI_DISCLOSURE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `.github/**` | Redacción y maquetación |
 
 Lo escrito a mano o sin uso conocido de IA:
@@ -44,6 +45,9 @@ En estas áreas un error puede afectar a la seguridad o a los datos del usuario.
 - **Criptografía y red entre equipos:** `crates/odx-core/src/crypto.rs`, `identity.rs`, `server.rs`, `client.rs`, `peers.rs`.
 - **Ejecución de comandos y terminal:** `crates/odx-core/src/runner.rs`, `xtool.rs`, `src-tauri/src/terminal.rs`, `ssh.rs`.
 - **Actualizador y descargas:** `src-tauri/src/updater.rs`, `node_runtime.rs`.
+- **Archivos adjuntos (entrada no confiable):** `src-tauri/src/attachments.rs` interpreta PDF e imágenes elegidos por el usuario (la librería de PDF puede fallar con archivos malformados; se aísla con `catch_unwind`).
+- **Claves de conectores y red:** `src-tauri/src/connectors.rs` (API key de Manus) y la lista de URLs permitidas en `updater.rs`.
+- **Procesos del sistema:** `src-tauri/src/keepawake.rs` lanza y termina `caffeinate`.
 
 ## Cómo reportar un bug (sobre todo en código generado por IA)
 

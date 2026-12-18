@@ -4,6 +4,23 @@ Todos los cambios relevantes de OrchestaDex. El formato sigue [Keep a Changelog]
 
 Las notas detalladas y los instaladores de cada versión están en [Releases](https://github.com/b0tk/OrchestaDEX/releases).
 
+## [0.4.2] - 2026-12-18 (línea 0.4, rama `beta`)
+### Añadido
+- **Ajustes** (botón *Ajustes* en la cabecera o paleta de comandos):
+  - **Mantener el equipo despierto** mientras OrchestaDex esté abierto. En macOS usa `caffeinate -i -w <pid>`: se libera al desactivar la opción, al salir de la app y, si la app se cierra de golpe, `caffeinate` termina solo. La preferencia se recuerda entre arranques. En Windows y Linux aún no está disponible y la opción aparece desactivada.
+  - **Perfil de usuario** (nombre, área profesional y preferencias), guardado en `~/.orchestadex/preferences.json` (permisos `600`) y añadido al prompt de sistema de la IA.
+  - **Conexiones a otras IAs.** Primer conector: **Manus** (API oficial v2). La clave va al almacén seguro del sistema y desde Ajustes se pueden enviar tareas; se abren en la web de Manus.
+- **Adjuntos en el chat:** botón **+** sobre el cuadro de mensaje para añadir PDF, Markdown (`.md`) e imágenes (PNG, JPG, WEBP, GIF).
+  - Los **PDF se convierten a Markdown antes** de que cualquier IA los consulte (un `## Página N` por página). Un PDF escaneado o protegido da un error claro en lugar de enviar un documento vacío.
+  - Las **imágenes** se envían al proveedor elegido (Anthropic, OpenAI, Gemini, Ollama o servidores locales compatibles con OpenAI) y **solo en modo «IA directa»**. Las CLIs de IA no admiten imágenes y la app lo avisa antes de enviar.
+  - Límites: 6 adjuntos por mensaje (4 imágenes), PDF/MD hasta 20 MB, imágenes hasta 5 MB, y ≈120 000 caracteres de Markdown por documento (se avisa si se recorta).
+  - El contenido de los archivos no se escribe en los logs.
+### Cambiado
+- La lista de URLs que la app puede abrir incluye ahora `https://manus.im/app/` y `https://open.manus.ai/docs/`.
+### Limitaciones conocidas
+- La conversión de PDF extrae texto, no reconoce tablas ni maquetación compleja, y no hace OCR.
+- El conector de Manus se probó con la forma de petición/respuesta de su documentación oficial, no contra una cuenta real. Si falla, abre un issue.
+
 ## [0.4.1] - 2026-12-17 (línea nueva, rama `beta`)
 ### Añadido
 - Todo lo de la línea 0.4: **xtool**, modo **Turbo / Cauteloso**, **equipos enlazados**, **control remoto** y **CLI para Linux**.

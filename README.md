@@ -53,6 +53,16 @@
 
 ---
 
+## Novedades de la línea 0.4 (0.4.2)
+
+- **Ajustes:** botón *Ajustes* en la cabecera.
+  - **Mantener el equipo despierto** mientras OrchestaDex esté abierto (macOS, mediante `caffeinate`; se libera al desactivarlo o salir).
+  - **Perfil**: tu nombre y el área a la que te dedicas, para que la IA adapte sus respuestas. Se guarda solo en tu equipo.
+  - **Conexiones a otras IAs**: Manus (API oficial). La clave se guarda en el almacén seguro del sistema.
+- **Adjuntos en el chat:** el botón **+** sobre el cuadro de mensaje añade **PDF, Markdown e imágenes**. Los PDF se convierten primero a Markdown y solo entonces los consulta la IA. Las imágenes se envían en modo *IA directa* a proveedores con API (Anthropic, OpenAI, Gemini, Ollama). Detalles y límites en el [CHANGELOG](./CHANGELOG.md).
+
+> Los archivos adjuntos y el perfil no se escriben en los logs. El texto de los documentos se guarda en el historial local de la conversación (`~/.orchestadex/conversations/`) y se envía al proveedor de IA que elijas.
+
 ## Novedades de la línea 0.4 (0.4.1)
 
 - **Apps para iPhone con xtool:** panel *iPhone* que instala [xtool](https://github.com/xtool-org/xtool) (AppImage en Linux, instalador oficial en macOS) y ejecuta `setup`, `auth`, `new` y `dev` en la terminal integrada para compilar e instalar apps SwiftPM en el iPhone.
