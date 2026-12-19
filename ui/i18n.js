@@ -1,0 +1,211 @@
+// OrchestaDex 0.5.0 — idiomas de la interfaz (es / en / pt).
+// `t(key)` devuelve el texto en el idioma activo (con respaldo en español).
+// Los textos fijos del HTML se marcan con data-i18n, data-i18n-title y data-i18n-placeholder.
+// El idioma elegido se guarda en preferences.json (Rust) y se replica en localStorage
+// solo para pintar bien el primer fotograma.
+
+const I18N_DICT = {
+  es: {
+    "composer.placeholder.fast": "Pregunta directa ⚡",
+    "composer.placeholder.direct": "Pregunta directa a la IA",
+    "starter.analyze": "Analizar proyecto",
+    "starter.bugs": "Buscar bugs",
+    "starter.feature": "Nueva feature",
+    "starter.review": "Revisar cambios",
+    "starter.analyze.prompt": "Analiza la arquitectura de este proyecto y propón mejoras.",
+    "starter.bugs.prompt": "Audita posibles bugs, seguridad y rendimiento en el código actual.",
+    "starter.feature.prompt": "Diseña e implementa una nueva funcionalidad siguiendo TDD.",
+    "starter.review.prompt": "Revisa los cambios Git actuales y prepara un resumen de commit.",
+    "lib.search": "Buscar en la biblioteca…",
+    "side.new": "Nueva conversación",
+    "side.search": "Buscar chats…",
+    "side.search.empty": "Sin resultados",
+    "dock.chats": "Chats", "dock.chats.tip": "Conversaciones y Proyecto",
+    "dock.library": "Biblioteca", "dock.library.tip": "Archivos adjuntos y código generado",
+    "dock.gentle": "Gentle", "dock.gentle.tip": "Gentle Skills Nativas",
+    "dock.migrate": "Migrar", "dock.migrate.tip": "Migrar / Exportar Claude y Antigravity",
+    "dock.git": "Git/SSH", "dock.git.tip": "Git y SSH Remotos",
+    "dock.skills": "Skills", "dock.skills.tip": "Skills y Plugins",
+    "dock.devices": "Equipos", "dock.devices.tip": "Equipos enlazados, CLI y teléfono",
+    "dock.xtool": "iPhone", "dock.xtool.tip": "Apps para iPhone con xtool",
+    "dock.accounts": "Cuentas", "dock.accounts.tip": "Cuentas y Modelos",
+    "header.accounts": "Cuentas", "header.settings": "Ajustes",
+    "header.noproject": "Sin proyecto",
+    "composer.placeholder": "¿En qué te ayudo hoy?",
+    "composer.mode.orch": "Orquestador", "composer.mode.chat": "IA directa",
+    "composer.mode.chat.tip": "Una sola IA, sin Planner/Exec/Review",
+    "composer.file": "Archivo", "composer.project": "Proyecto",
+    "composer.send": "Enviar (Enter)", "composer.stop": "Detener",
+    "attach.add": "Adjuntar", "attach.add.tip": "Adjuntar archivos, capturas o imágenes",
+    "attach.file": "Adjuntar archivo", "attach.shot.region": "Captura de una zona",
+    "attach.shot.window": "Captura de una ventana", "attach.shot.full": "Captura de pantalla completa",
+    "attach.paste": "Pegar imagen del portapapeles", "attach.project": "Desde el proyecto",
+    "attach.paste.empty": "No hay ninguna imagen en el portapapeles. Prueba con ⌘V dentro del campo de mensaje.",
+    "attach.drop": "Suelta aquí para adjuntar",
+    "attach.toolarge": "demasiado grande (máx. 20 MB)",
+    "attach.noproject": "Abre un proyecto para elegir archivos desde él.",
+    "right.code": "Código / Vista", "right.term": "Terminal", "right.logs": "Logs",
+    "lib.title": "Biblioteca", "lib.all": "Todo", "lib.files": "Archivos", "lib.code": "Código",
+    "lib.project.all": "Todos los proyectos", "lib.empty": "Aún no hay archivos ni código guardados.",
+    "lib.loading": "Cargando…", "lib.copy": "Copiar", "lib.copied": "Copiado", "lib.open": "Abrir chat",
+    "set.appearance": "Apariencia", "set.theme": "Tema", "set.theme.system": "Automático (sistema)",
+    "set.theme.dark": "Oscuro", "set.theme.light": "Claro",
+    "set.fontsize": "Tamaño del texto", "set.language": "Idioma",
+    "set.language.auto": "Automático (sistema)",
+  },
+  en: {
+    "composer.placeholder.fast": "Ask directly ⚡",
+    "composer.placeholder.direct": "Ask the AI directly",
+    "starter.analyze": "Analyze project",
+    "starter.bugs": "Find bugs",
+    "starter.feature": "New feature",
+    "starter.review": "Review changes",
+    "starter.analyze.prompt": "Analyze this project's architecture and suggest improvements.",
+    "starter.bugs.prompt": "Audit the current code for bugs, security and performance issues.",
+    "starter.feature.prompt": "Design and implement a new feature following TDD.",
+    "starter.review.prompt": "Review the current Git changes and prepare a commit summary.",
+    "lib.search": "Search the library…",
+    "side.new": "New conversation",
+    "side.search": "Search chats…",
+    "side.search.empty": "No results",
+    "dock.chats": "Chats", "dock.chats.tip": "Conversations and Project",
+    "dock.library": "Library", "dock.library.tip": "Attached files and generated code",
+    "dock.gentle": "Gentle", "dock.gentle.tip": "Native Gentle Skills",
+    "dock.migrate": "Migrate", "dock.migrate.tip": "Migrate / Export Claude and Antigravity",
+    "dock.git": "Git/SSH", "dock.git.tip": "Git and remote SSH",
+    "dock.skills": "Skills", "dock.skills.tip": "Skills and Plugins",
+    "dock.devices": "Devices", "dock.devices.tip": "Linked devices, CLI and phone",
+    "dock.xtool": "iPhone", "dock.xtool.tip": "iPhone apps with xtool",
+    "dock.accounts": "Accounts", "dock.accounts.tip": "Accounts and Models",
+    "header.accounts": "Accounts", "header.settings": "Settings",
+    "header.noproject": "No project",
+    "composer.placeholder": "How can I help today?",
+    "composer.mode.orch": "Orchestrator", "composer.mode.chat": "Direct AI",
+    "composer.mode.chat.tip": "A single AI, no Planner/Exec/Review",
+    "composer.file": "File", "composer.project": "Project",
+    "composer.send": "Send (Enter)", "composer.stop": "Stop",
+    "attach.add": "Attach", "attach.add.tip": "Attach files, screenshots or images",
+    "attach.file": "Attach file", "attach.shot.region": "Capture an area",
+    "attach.shot.window": "Capture a window", "attach.shot.full": "Capture the full screen",
+    "attach.paste": "Paste image from clipboard", "attach.project": "From project",
+    "attach.paste.empty": "There is no image on the clipboard. Try ⌘V inside the message box.",
+    "attach.drop": "Drop here to attach",
+    "attach.toolarge": "too large (max 20 MB)",
+    "attach.noproject": "Open a project to pick files from it.",
+    "right.code": "Code / View", "right.term": "Terminal", "right.logs": "Logs",
+    "lib.title": "Library", "lib.all": "All", "lib.files": "Files", "lib.code": "Code",
+    "lib.project.all": "All projects", "lib.empty": "No files or code saved yet.",
+    "lib.loading": "Loading…", "lib.copy": "Copy", "lib.copied": "Copied", "lib.open": "Open chat",
+    "set.appearance": "Appearance", "set.theme": "Theme", "set.theme.system": "Automatic (system)",
+    "set.theme.dark": "Dark", "set.theme.light": "Light",
+    "set.fontsize": "Text size", "set.language": "Language",
+    "set.language.auto": "Automatic (system)",
+  },
+  pt: {
+    "composer.placeholder.fast": "Pergunta direta ⚡",
+    "composer.placeholder.direct": "Pergunte diretamente à IA",
+    "starter.analyze": "Analisar projeto",
+    "starter.bugs": "Buscar bugs",
+    "starter.feature": "Nova feature",
+    "starter.review": "Revisar mudanças",
+    "starter.analyze.prompt": "Analise a arquitetura deste projeto e proponha melhorias.",
+    "starter.bugs.prompt": "Audite possíveis bugs, segurança e desempenho no código atual.",
+    "starter.feature.prompt": "Projete e implemente uma nova funcionalidade seguindo TDD.",
+    "starter.review.prompt": "Revise as mudanças atuais do Git e prepare um resumo de commit.",
+    "lib.search": "Buscar na biblioteca…",
+    "side.new": "Nova conversa",
+    "side.search": "Buscar conversas…",
+    "side.search.empty": "Sem resultados",
+    "dock.chats": "Chats", "dock.chats.tip": "Conversas e Projeto",
+    "dock.library": "Biblioteca", "dock.library.tip": "Arquivos anexados e código gerado",
+    "dock.gentle": "Gentle", "dock.gentle.tip": "Gentle Skills nativas",
+    "dock.migrate": "Migrar", "dock.migrate.tip": "Migrar / Exportar Claude e Antigravity",
+    "dock.git": "Git/SSH", "dock.git.tip": "Git e SSH remotos",
+    "dock.skills": "Skills", "dock.skills.tip": "Skills e Plugins",
+    "dock.devices": "Dispositivos", "dock.devices.tip": "Dispositivos vinculados, CLI e celular",
+    "dock.xtool": "iPhone", "dock.xtool.tip": "Apps para iPhone com xtool",
+    "dock.accounts": "Contas", "dock.accounts.tip": "Contas e Modelos",
+    "header.accounts": "Contas", "header.settings": "Ajustes",
+    "header.noproject": "Sem projeto",
+    "composer.placeholder": "Como posso ajudar hoje?",
+    "composer.mode.orch": "Orquestrador", "composer.mode.chat": "IA direta",
+    "composer.mode.chat.tip": "Uma única IA, sem Planner/Exec/Review",
+    "composer.file": "Arquivo", "composer.project": "Projeto",
+    "composer.send": "Enviar (Enter)", "composer.stop": "Parar",
+    "attach.add": "Anexar", "attach.add.tip": "Anexar arquivos, capturas ou imagens",
+    "attach.file": "Anexar arquivo", "attach.shot.region": "Captura de uma área",
+    "attach.shot.window": "Captura de uma janela", "attach.shot.full": "Captura da tela inteira",
+    "attach.paste": "Colar imagem da área de transferência", "attach.project": "Do projeto",
+    "attach.paste.empty": "Não há imagem na área de transferência. Tente ⌘V no campo de mensagem.",
+    "attach.drop": "Solte aqui para anexar",
+    "attach.toolarge": "grande demais (máx. 20 MB)",
+    "attach.noproject": "Abra um projeto para escolher arquivos dele.",
+    "right.code": "Código / Vista", "right.term": "Terminal", "right.logs": "Logs",
+    "lib.title": "Biblioteca", "lib.all": "Tudo", "lib.files": "Arquivos", "lib.code": "Código",
+    "lib.project.all": "Todos os projetos", "lib.empty": "Ainda não há arquivos nem código salvos.",
+    "lib.loading": "Carregando…", "lib.copy": "Copiar", "lib.copied": "Copiado", "lib.open": "Abrir chat",
+    "set.appearance": "Aparência", "set.theme": "Tema", "set.theme.system": "Automático (sistema)",
+    "set.theme.dark": "Escuro", "set.theme.light": "Claro",
+    "set.fontsize": "Tamanho do texto", "set.language": "Idioma",
+    "set.language.auto": "Automático (sistema)",
+  },
+};
+
+const I18N_LANGS = [["es", "Español"], ["en", "English"], ["pt", "Português"]];
+const I18N_LS_KEY = "odx-lang";
+let i18nPref = ""; // "" = automático
+let i18nLang = "es";
+
+function i18nDetectSystem() {
+  const base = String(navigator.language || "es").toLowerCase().split("-")[0];
+  return I18N_DICT[base] ? base : "es";
+}
+
+function i18nResolve(pref) {
+  return I18N_DICT[pref] ? pref : i18nDetectSystem();
+}
+
+/** Texto traducido; `vars` reemplaza {nombre}. Respaldo: español → la propia clave. */
+function t(key, vars) {
+  let s = (I18N_DICT[i18nLang] && I18N_DICT[i18nLang][key]) ?? I18N_DICT.es[key] ?? key;
+  if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v));
+  return s;
+}
+
+function i18nApply(root = document) {
+  root.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
+  root.querySelectorAll("[data-i18n-title]").forEach((el) => { el.title = t(el.dataset.i18nTitle); });
+  root.querySelectorAll("[data-i18n-placeholder]").forEach((el) => { el.placeholder = t(el.dataset.i18nPlaceholder); });
+  document.documentElement.lang = i18nLang;
+}
+
+function i18nSet(pref, { persist = true } = {}) {
+  i18nPref = I18N_DICT[pref] ? pref : "";
+  i18nLang = i18nResolve(i18nPref);
+  try { localStorage.setItem(I18N_LS_KEY, i18nPref); } catch {}
+  i18nApply();
+  document.dispatchEvent(new CustomEvent("odx-language", { detail: i18nLang }));
+  const inv = window.__TAURI__?.core?.invoke;
+  if (persist && inv) inv("set_language", { language: i18nPref }).catch(() => {});
+}
+
+async function i18nInit() {
+  // 1) Pintado inmediato con la réplica local; 2) la fuente de verdad es preferences.json.
+  let pref = "";
+  try { pref = localStorage.getItem(I18N_LS_KEY) || ""; } catch {}
+  i18nSet(pref, { persist: false });
+  const inv = window.__TAURI__?.core?.invoke;
+  if (inv) {
+    try {
+      const prefs = await inv("get_prefs");
+      if (prefs && typeof prefs.language === "string" && prefs.language !== i18nPref) {
+        i18nSet(prefs.language, { persist: false });
+      }
+    } catch {}
+  }
+}
+
+window.OdxI18n = { t, set: i18nSet, apply: i18nApply, langs: I18N_LANGS, get pref() { return i18nPref; } };
+
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", i18nInit);
+else i18nInit();

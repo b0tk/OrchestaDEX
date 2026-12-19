@@ -76,18 +76,24 @@ function v050InjectAppearanceSection() {
   section.className = "settings-sec";
   section.id = "set-appearance";
   section.innerHTML = `
-    <h4>Apariencia</h4>
-    <p class="muted-xs">Tema y tamaño de texto. Se guardan solo en este equipo.</p>
+    <h4>${t("set.appearance")}</h4>
     <div class="field-stack">
-      <label for="set-theme">Tema</label>
-      <select id="set-theme" class="ag-input settings-input">
-        <option value="system" ${theme === "system" ? "selected" : ""}>Automático (sigue al sistema)</option>
-        <option value="dark" ${theme === "dark" ? "selected" : ""}>Oscuro</option>
-        <option value="light" ${theme === "light" ? "selected" : ""}>Claro</option>
+      <label for="set-language">${t("set.language")}</label>
+      <select id="set-language" class="ag-input settings-input">
+        <option value="" ${window.OdxI18n.pref === "" ? "selected" : ""}>${t("set.language.auto")}</option>
+        ${window.OdxI18n.langs.map(([k, name]) => `<option value="${k}" ${window.OdxI18n.pref === k ? "selected" : ""}>${name}</option>`).join("")}
       </select>
     </div>
     <div class="field-stack">
-      <label for="set-font-scale">Tamaño de texto</label>
+      <label for="set-theme">${t("set.theme")}</label>
+      <select id="set-theme" class="ag-input settings-input">
+        <option value="system" ${theme === "system" ? "selected" : ""}>${t("set.theme.system")}</option>
+        <option value="dark" ${theme === "dark" ? "selected" : ""}>${t("set.theme.dark")}</option>
+        <option value="light" ${theme === "light" ? "selected" : ""}>${t("set.theme.light")}</option>
+      </select>
+    </div>
+    <div class="field-stack">
+      <label for="set-font-scale">${t("set.fontsize")}</label>
       <select id="set-font-scale" class="ag-input settings-input">
         <option value="0.92" ${fontScale === 0.92 ? "selected" : ""}>Pequeño</option>
         <option value="1" ${fontScale === 1 ? "selected" : ""}>Normal</option>
@@ -104,6 +110,9 @@ function v050InjectAppearanceSection() {
     body.insertBefore(section, body.firstChild);
   }
 
+  document.getElementById("set-language")?.addEventListener("change", (e) => {
+    window.OdxI18n.set(e.target.value);
+  });
   document.getElementById("set-theme")?.addEventListener("change", (e) => {
     v050SetTheme(e.target.value);
   });
@@ -139,3 +148,9 @@ if (document.readyState === "loading") {
 } else {
   v050Init();
 }
+
+// Al cambiar de idioma, se repinta lo que app.js genera dinámicamente.
+document.addEventListener("odx-language", () => {
+  try { if (typeof renderChatMessages === "function") renderChatMessages(); } catch {}
+  try { if (typeof applyChatModeUi === "function") applyChatModeUi(); } catch {}
+});

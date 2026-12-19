@@ -30,6 +30,19 @@ pub struct AppPrefs {
     pub keep_awake: bool,
     #[serde(default)]
     pub profile: UserProfile,
+    /// Idioma de la interfaz: "es", "en", "pt" o "" (automático según el sistema).
+    #[serde(default)]
+    pub language: String,
+}
+
+/// Valida el idioma elegido. Acepta variantes regionales ("pt-BR" → "pt"); "" = automático.
+pub fn normalize_language(raw: &str) -> Result<String, String> {
+    let base = raw.trim().to_ascii_lowercase();
+    let base = base.split(['-', '_']).next().unwrap_or("");
+    match base {
+        "" | "es" | "en" | "pt" => Ok(base.to_string()),
+        other => Err(format!("Idioma no admitido: {other}")),
+    }
 }
 
 fn clean(s: &str, max: usize) -> String {
@@ -115,6 +128,24 @@ mod tests {
     }
 
     #[test]
+    fn idioma_se_normaliza_y_valida() {
+        assert_eq!(normalize_language("es").unwrap(), "es");
+        assert_eq!(normalize_language(" EN ").unwrap(), "en");
+        assert_eq!(normalize_language("pt-BR").unwrap(), "pt");
+        assert_eq!(normalize_language("").unwrap(), "");
+        assert!(normalize_language("klingon").is_err());
+    }
+
+    #[test]
+    fn idioma_sobrevive_a_guardar_y_cargar() {
+        let path = tmp();
+        let mut p = AppPrefs::default();
+        p.language = "en".into();
+        save_to(&path, &p).unwrap();
+        assert_eq!(load_from(&path).language, "en");
+    }
+
+    #[test]
     fn archivo_inexistente_da_valores_por_defecto() {
         let p = load_from(&tmp());
         assert!(!p.keep_awake);
@@ -131,6 +162,7 @@ mod tests {
                 field: "Derecho laboral".into(),
                 notes: "Responde breve".into(),
             },
+            language: "en".into(),
         };
         save_to(&path, &prefs).unwrap();
         assert_eq!(load_from(&path), prefs);

@@ -20,6 +20,7 @@
         "resizable": true,
         "decorations": true,
         "transparent": true,
+        "dragDropEnabled": false,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "trafficLightPosition": {

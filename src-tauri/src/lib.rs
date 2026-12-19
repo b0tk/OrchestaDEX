@@ -46,6 +46,7 @@ struct PrefsView {
     keep_awake_active: bool,
     keep_awake_supported: bool,
     profile: prefs::UserProfile,
+    language: String,
 }
 
 fn prefs_view(state: &AppState, p: prefs::AppPrefs) -> PrefsView {
@@ -54,6 +55,7 @@ fn prefs_view(state: &AppState, p: prefs::AppPrefs) -> PrefsView {
         keep_awake_active: state.keep_awake.is_active(),
         keep_awake_supported: cfg!(target_os = "macos"),
         profile: p.profile,
+        language: p.language,
     }
 }
 
@@ -108,6 +110,16 @@ fn set_keep_awake(state: State<'_, AppState>, enabled: bool) -> Result<PrefsView
     Ok(prefs_view(&state, saved))
 }
 
+/// Guarda el idioma de la interfaz ("es" | "en" | "pt" | "" = automático).
+#[tauri::command]
+fn set_language(state: State<'_, AppState>, language: String) -> Result<PrefsView, String> {
+    let lang = prefs::normalize_language(&language)?;
+    let mut p = prefs::load();
+    p.language = lang;
+    let saved = prefs::save(&p)?;
+    Ok(prefs_view(&state, saved))
+}
+
 #[tauri::command]
 fn save_profile(
     state: State<'_, AppState>,
@@ -126,11 +138,33 @@ struct AttachOutcome {
     error: Option<String>,
 }
 
+/// Adjunta una imagen/archivo pegado o arrastrado (contenido en base64).
+#[tauri::command]
+fn attach_bytes(name: String, b64: String) -> AttachOutcome {
+    match attachments::attach_bytes(&name, &b64) {
+        Ok(a) => AttachOutcome { name, attachment: Some(a), error: None },
+        Err(e) => AttachOutcome { name, attachment: None, error: Some(e) },
+    }
+}
+
+/// Captura de pantalla de macOS: `mode` = "region" | "window" | "full". `None` si se cancela.
+#[tauri::command]
+async fn capture_screenshot(mode: String) -> Result<Option<AttachOutcome>, String> {
+    let m = attachments::parse_capture_mode(&mode)?;
+    let res = tauri::async_runtime::spawn_blocking(move || attachments::capture_screenshot(m))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(res.map(|a| AttachOutcome { name: a.name.clone(), attachment: Some(a), error: None }))
+}
+
 /// Abre el selector nativo y procesa los archivos elegidos (PDF → Markdown).
 #[tauri::command]
-async fn pick_attachments() -> Result<Vec<AttachOutcome>, String> {
-    let picked = rfd::AsyncFileDialog::new()
-        .set_title("Adjuntar al chat")
+async fn pick_attachments(start_dir: Option<String>) -> Result<Vec<AttachOutcome>, String> {
+    let mut dialog = rfd::AsyncFileDialog::new().set_title("Adjuntar al chat");
+    if let Some(dir) = start_dir.filter(|d| std::path::Path::new(d).is_dir()) {
+        dialog = dialog.set_directory(dir);
+    }
+    let picked = dialog
         .add_filter(
             "PDF, Markdown e imágenes",
             &["pdf", "md", "markdown", "png", "jpg", "jpeg", "webp", "gif"],
@@ -800,8 +834,11 @@ pub fn run() {
             get_prefs,
             set_keep_awake,
             set_window_theme,
+            set_language,
             save_profile,
             pick_attachments,
+            attach_bytes,
+            capture_screenshot,
             list_connectors,
             save_connector_key,
             connector_run,

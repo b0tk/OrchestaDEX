@@ -40,9 +40,9 @@
 
         <div class="header-right">
           <button id="btn-new-chat" class="btn-chip hidden" type="button" title="Nueva conversación">+ Nueva</button>
-          <button id="btn-header-accounts" class="btn-chip" type="button" title="Cuentas e IAs">Cuentas</button>
-          <button id="btn-header-settings" class="btn-chip" type="button" title="Ajustes: mantener despierto, perfil y conexiones">Ajustes</button>
-          <button id="btn-check-update" class="btn-chip" type="button" title="Buscar actualizaciones">v0.4.2</button>
+          <button id="btn-header-accounts" class="btn-chip" type="button" title="Cuentas e IAs" data-i18n="header.accounts">Cuentas</button>
+          <button id="btn-header-settings" class="btn-chip" type="button" title="Ajustes: mantener despierto, perfil y conexiones" data-i18n="header.settings">Ajustes</button>
+          <button id="btn-check-update" class="btn-chip" type="button" title="Buscar actualizaciones">v0.5.0</button>
           <button id="btn-command-center" class="icon-btn" type="button" title="Buscar archivos o comandos (⌘P)">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>
           </button>
@@ -71,18 +71,19 @@
         <!-- Left Collapsible Sidebar -->
         <aside id="panel-left" class="panel panel-left">
           <div class="side-top-action">
-            <button id="btn-side-new" class="side-new" type="button"><span class="side-new-ico">+</span> Nueva conversación</button>
+            <button id="btn-side-new" class="side-new" type="button"><span class="side-new-ico" data-icon="plus"></span> <span data-i18n="side.new">Nueva conversación</span></button>
           </div>
           <div id="left-body" class="panel-scroll"></div>
           <nav class="side-dock" aria-label="Herramientas">
-            <button class="dock-btn active" data-side="home" type="button" title="Conversaciones y Proyecto">Chats</button>
-            <button class="dock-btn" data-side="gentle" type="button" title="Gentle Skills Nativas">Gentle</button>
-            <button class="dock-btn" data-side="migrate" type="button" title="Migrar / Exportar Claude y Antigravity">Migrar</button>
-            <button class="dock-btn" data-side="git_ssh" type="button" title="Git y SSH Remotos">Git/SSH</button>
-            <button class="dock-btn" data-side="skills" type="button" title="Skills y Plugins">Skills</button>
-            <button class="dock-btn" data-side="devices" type="button" title="Equipos enlazados, CLI y teléfono">Equipos</button>
-            <button class="dock-btn" data-side="xtool" type="button" title="Apps para iPhone con xtool">iPhone</button>
-            <button class="dock-btn" data-side="accounts" type="button" title="Cuentas y Modelos">Cuentas</button>
+            <button class="dock-btn active" data-side="home" type="button" title="Conversaciones y Proyecto" data-i18n-title="dock.chats.tip" data-i18n="dock.chats">Chats</button>
+            <button class="dock-btn" data-side="library" type="button" title="Archivos adjuntos y código generado" data-i18n-title="dock.library.tip" data-i18n="dock.library">Biblioteca</button>
+            <button class="dock-btn" data-side="gentle" type="button" title="Gentle Skills Nativas" data-i18n-title="dock.gentle.tip" data-i18n="dock.gentle">Gentle</button>
+            <button class="dock-btn" data-side="migrate" type="button" title="Migrar / Exportar Claude y Antigravity" data-i18n-title="dock.migrate.tip" data-i18n="dock.migrate">Migrar</button>
+            <button class="dock-btn" data-side="git_ssh" type="button" title="Git y SSH Remotos" data-i18n-title="dock.git.tip" data-i18n="dock.git">Git/SSH</button>
+            <button class="dock-btn" data-side="skills" type="button" title="Skills y Plugins" data-i18n-title="dock.skills.tip" data-i18n="dock.skills">Skills</button>
+            <button class="dock-btn" data-side="devices" type="button" title="Equipos enlazados, CLI y teléfono" data-i18n-title="dock.devices.tip" data-i18n="dock.devices">Equipos</button>
+            <button class="dock-btn" data-side="xtool" type="button" title="Apps para iPhone con xtool" data-i18n-title="dock.xtool.tip" data-i18n="dock.xtool">iPhone</button>
+            <button class="dock-btn" data-side="accounts" type="button" title="Cuentas y Modelos" data-i18n-title="dock.accounts.tip" data-i18n="dock.accounts">Cuentas</button>
           </nav>
         </aside>
 
@@ -134,8 +135,8 @@
                 <div class="composer-pills">
                   <button id="access-mode-pill" class="chip chip-btn chip--mode" type="button">🛡 Cauteloso</button>
                   <div class="seg-group">
-                    <button id="mode-orch" class="seg-btn active" type="button">Orquestador</button>
-                    <button id="mode-chat" class="seg-btn" type="button" title="Una sola IA, sin Planner/Exec/Review">IA directa</button>
+                    <button id="mode-orch" class="seg-btn active" type="button" data-i18n="composer.mode.orch">Orquestador</button>
+                    <button id="mode-chat" class="seg-btn" type="button" title="Una sola IA, sin Planner/Exec/Review" data-i18n-title="composer.mode.chat.tip" data-i18n="composer.mode.chat">IA directa</button>
                   </div>
                   <select id="select-orch-preset" class="model-select" title="Preset de Orquestador">
                     <option value="auto" selected>✨ Auto (tokens)</option>
@@ -153,18 +154,18 @@
                   <span id="ctx-skills-count" class="chip chip--muted hidden">0 skills</span>
                   <label class="ctx-toggle" title="Incluir archivo abierto">
                     <input id="ctx-active-file" type="checkbox" checked />
-                    <span>Archivo</span>
+                    <span data-i18n="composer.file">Archivo</span>
                   </label>
                   <label class="ctx-toggle" title="Incluir estructura del proyecto o SSH">
                     <input id="ctx-tree" type="checkbox" checked />
-                    <span>Proyecto</span>
+                    <span data-i18n="composer.project">Proyecto</span>
                   </label>
                 </div>
 
                 <div class="row-gap">
                   <span id="chat-status-hint" class="muted-xs"></span>
-                  <button id="btn-ai-stop" class="send-circle-btn send-circle-btn--stop hidden" type="button" title="Detener">■</button>
-                  <button id="btn-ai-send" class="send-circle-btn" type="button" title="Enviar (Enter)">↑</button>
+                  <button id="btn-ai-stop" class="send-circle-btn send-circle-btn--stop hidden" type="button" title="Detener" data-i18n-title="composer.stop" data-icon="square"></button>
+                  <button id="btn-ai-send" class="send-circle-btn" type="button" title="Enviar (Enter)" data-i18n-title="composer.send" data-icon="arrow-up"></button>
                 </div>
               </div>
             </div>
@@ -177,9 +178,9 @@
         <aside id="panel-right" class="panel panel-right hidden">
           <div class="panel-head panel-head--right">
             <div class="seg-group">
-              <button id="right-tab-editor" class="seg-btn active" type="button">Código / Vista</button>
-              <button id="right-tab-term" class="seg-btn" type="button">Terminal</button>
-              <button id="right-tab-logs" class="seg-btn" type="button">Logs</button>
+              <button id="right-tab-editor" class="seg-btn active" type="button" data-i18n="right.code">Código / Vista</button>
+              <button id="right-tab-term" class="seg-btn" type="button" data-i18n="right.term">Terminal</button>
+              <button id="right-tab-logs" class="seg-btn" type="button" data-i18n="right.logs">Logs</button>
             </div>
             <button id="btn-close-right" class="icon-btn" type="button" title="Cerrar panel (⌘\)">✕</button>
           </div>
@@ -243,9 +244,13 @@
     <div id="toast-root" class="toast-root" aria-live="polite"></div>
 
     <script src="./dist/vendor.bundle.js"></script>
+    <script src="./icons.js"></script>
+    <script src="./i18n.js"></script>
     <script src="./app.js"></script>
     <script src="./v040.js"></script>
     <script src="./v042.js"></script>
     <script src="./v050.js"></script>
+    <script src="./v050-composer.js"></script>
+    <script src="./library.js"></script>
   </body>
 </html>

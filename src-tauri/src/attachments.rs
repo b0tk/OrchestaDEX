@@ -166,6 +166,25 @@ pub fn process_file(path: &Path) -> Result<Attachment, String> {
         return Err(format!("«{name}» está vacío."));
     }
     let bytes = std::fs::read(path).map_err(|e| format!("No se pudo leer «{name}»: {e}"))?;
+    process_bytes(&name, bytes)
+}
+
+/// Valida y convierte contenido ya en memoria (imágenes pegadas, capturas, archivos leídos).
+pub fn process_bytes(name: &str, bytes: Vec<u8>) -> Result<Attachment, String> {
+    let name = name.to_string();
+    let (kind, mime) = classify(&name)?;
+    let size = bytes.len() as u64;
+    let limit = if kind == Kind::Image { MAX_IMAGE_BYTES } else { MAX_DOC_BYTES };
+    if size == 0 {
+        return Err(format!("«{name}» está vacío."));
+    }
+    if size > limit {
+        return Err(format!(
+            "«{name}» pesa {:.1} MB y el máximo para este tipo es {} MB.",
+            size as f64 / 1_048_576.0,
+            limit / 1_048_576
+        ));
+    }
     if !magic_matches(&kind, mime, &bytes) {
         return Err(format!(
             "«{name}» no parece ser un archivo {} válido (el contenido no coincide con la extensión).",
@@ -214,6 +233,82 @@ pub fn process_file(path: &Path) -> Result<Attachment, String> {
             })
         }
     }
+}
+
+/// Adjunto desde base64 (imagen pegada con ⌘V o arrastrada). El límite se
+/// comprueba sobre el tamaño estimado ANTES de decodificar.
+pub fn attach_bytes(name: &str, b64: &str) -> Result<Attachment, String> {
+    let (kind, _) = classify(name)?;
+    let limit = if kind == Kind::Image { MAX_IMAGE_BYTES } else { MAX_DOC_BYTES };
+    let estimated = (b64.len() as u64) / 4 * 3;
+    if estimated > limit {
+        return Err(format!(
+            "«{name}» supera el máximo de {} MB para este tipo.",
+            limit / 1_048_576
+        ));
+    }
+    let bytes = STANDARD
+        .decode(b64.trim())
+        .map_err(|_| format!("«{name}»: los datos no son base64 válido."))?;
+    process_bytes(name, bytes)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureMode {
+    Region,
+    Window,
+    Full,
+}
+
+pub fn parse_capture_mode(s: &str) -> Result<CaptureMode, String> {
+    match s {
+        "region" => Ok(CaptureMode::Region),
+        "window" => Ok(CaptureMode::Window),
+        "full" => Ok(CaptureMode::Full),
+        other => Err(format!("Modo de captura desconocido: {other}")),
+    }
+}
+
+/// Argumentos de `screencapture` de macOS (`-x` = sin sonido, `-i` = interactivo, `-w` = ventana).
+pub fn capture_args(mode: CaptureMode, out_path: &str) -> Vec<String> {
+    let mut a: Vec<String> = match mode {
+        CaptureMode::Region => vec!["-i".into(), "-x".into()],
+        CaptureMode::Window => vec!["-i".into(), "-w".into(), "-x".into()],
+        CaptureMode::Full => vec!["-x".into()],
+    };
+    a.push(out_path.to_string());
+    a
+}
+
+/// Hace una captura con `screencapture`. `Ok(None)` si la persona cancela (Esc).
+pub fn capture_screenshot(mode: CaptureMode) -> Result<Option<Attachment>, String> {
+    if !cfg!(target_os = "macos") {
+        return Err("La captura de pantalla solo está disponible en macOS.".to_string());
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let path = std::env::temp_dir().join(format!("odx-captura-{stamp}.png"));
+    let path_str = path.to_string_lossy().to_string();
+    let status = std::process::Command::new("/usr/sbin/screencapture")
+        .args(capture_args(mode, &path_str))
+        .status()
+        .map_err(|e| format!("No se pudo iniciar la captura: {e}"))?;
+    if !path.exists() {
+        // Cancelada, o sin permiso de Grabación de pantalla.
+        return if status.success() {
+            Ok(None)
+        } else {
+            Err("La captura falló. Revisa Ajustes del Sistema → Privacidad → Grabación de pantalla.".to_string())
+        };
+    }
+    let name = format!("captura-{stamp}.png");
+    let result = std::fs::read(&path)
+        .map_err(|e| format!("No se pudo leer la captura: {e}"))
+        .and_then(|b| process_bytes(&name, b));
+    let _ = std::fs::remove_file(&path);
+    result.map(Some)
 }
 
 #[cfg(test)]
@@ -375,5 +470,56 @@ mod tests {
         let a = process_file(&p).unwrap();
         assert!(a.truncated);
         assert_eq!(a.markdown.unwrap().chars().count(), MAX_DOC_CHARS);
+    }
+
+    // ---- v0.5.0: imágenes pegadas y capturas ----
+    const PNG_1PX: &[u8] = &[
+        0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, b'I', b'H', b'D', b'R',
+    ];
+
+    #[test]
+    fn attach_bytes_acepta_png_valido() {
+        let b64 = STANDARD.encode(PNG_1PX);
+        let a = attach_bytes("pegada.png", &b64).unwrap();
+        assert_eq!(a.kind, Kind::Image);
+        assert_eq!(a.mime, "image/png");
+        assert_eq!(a.size, PNG_1PX.len() as u64);
+        assert_eq!(a.image_b64.as_deref(), Some(b64.as_str()));
+    }
+
+    #[test]
+    fn attach_bytes_rechaza_contenido_que_no_coincide() {
+        let b64 = STANDARD.encode(b"esto no es un png");
+        assert!(attach_bytes("falso.png", &b64).is_err());
+    }
+
+    #[test]
+    fn attach_bytes_rechaza_base64_invalido_y_vacio() {
+        assert!(attach_bytes("a.png", "%%%no-es-base64%%%").is_err());
+        assert!(attach_bytes("a.png", "").is_err());
+    }
+
+    #[test]
+    fn attach_bytes_respeta_el_limite_de_imagen_sin_decodificar() {
+        // Cadena base64 que decodificaría a más de MAX_IMAGE_BYTES.
+        let big = "A".repeat(((MAX_IMAGE_BYTES as usize) * 4 / 3) + 16);
+        let err = attach_bytes("grande.png", &big).unwrap_err();
+        assert!(err.contains("máximo"), "{err}");
+    }
+
+    #[test]
+    fn capture_mode_se_parsea() {
+        assert_eq!(parse_capture_mode("region").unwrap(), CaptureMode::Region);
+        assert_eq!(parse_capture_mode("window").unwrap(), CaptureMode::Window);
+        assert_eq!(parse_capture_mode("full").unwrap(), CaptureMode::Full);
+        assert!(parse_capture_mode("otro").is_err());
+    }
+
+    #[test]
+    fn capture_args_por_modo() {
+        let p = "/tmp/x.png";
+        assert_eq!(capture_args(CaptureMode::Region, p), vec!["-i", "-x", p]);
+        assert_eq!(capture_args(CaptureMode::Window, p), vec!["-i", "-w", "-x", p]);
+        assert_eq!(capture_args(CaptureMode::Full, p), vec!["-x", p]);
     }
 }

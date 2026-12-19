@@ -45,25 +45,31 @@ function v042RenderAttachments() {
   );
 }
 
-async function v042PickAttachments() {
+/** Añade un resultado de adjunto (archivo, pegado, captura); muestra el error si lo hay. */
+function v042AddOutcome(o) {
+  if (o.error) {
+    showToast(o.error, true);
+    return false;
+  }
+  const a = o.attachment;
+  const check = v042Core().canAddAttachment(v042.attachments, a);
+  if (!check.ok) {
+    showToast(check.reason, true);
+    return false;
+  }
+  v042.attachments.push(a);
+  if (a.truncated) {
+    showToast(`«${a.name}» era muy largo: se enviará solo el inicio (≈120 000 caracteres).`);
+  }
+  return true;
+}
+
+async function v042PickAttachments(startDir) {
   try {
-    const outcomes = await invoke("pick_attachments");
-    for (const o of outcomes) {
-      if (o.error) {
-        showToast(o.error, true);
-        continue;
-      }
-      const a = o.attachment;
-      const check = v042Core().canAddAttachment(v042.attachments, a);
-      if (!check.ok) {
-        showToast(check.reason, true);
-        continue;
-      }
-      v042.attachments.push(a);
-      if (a.truncated) {
-        showToast(`«${a.name}» era muy largo: se enviará solo el inicio (≈120 000 caracteres).`);
-      }
-    }
+    const outcomes = await invoke("pick_attachments", {
+      startDir: typeof startDir === "string" ? startDir : null,
+    });
+    for (const o of outcomes) v042AddOutcome(o);
     v042RenderAttachments();
   } catch (err) {
     showToast(String(err), true);

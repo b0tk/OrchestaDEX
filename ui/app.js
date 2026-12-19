@@ -403,7 +403,7 @@ function applyChatModeUi() {
   document.getElementById("ctx-gentle-pill")?.classList.toggle("hidden", fast);
   document.getElementById("ctx-tree")?.closest("label")?.classList.toggle("hidden", fast);
   const input = document.getElementById("chat-input");
-  if (input) input.placeholder = isOrch ? "¿En qué te ayudo hoy?" : fast ? "Pregunta directa ⚡" : "Pregunta directa a la IA";
+  if (input) input.placeholder = isOrch ? t("composer.placeholder") : fast ? t("composer.placeholder.fast") : t("composer.placeholder.direct");
 }
 
 function isFastDirect() {
@@ -2445,12 +2445,12 @@ function renderChatMessages() {
   const emptyHero = `
     <div class="ag-hero">
       <img class="hero-logo logo-live" src="./assets/logo-live.gif" alt="" />
-      <h2 class="hero-title">¿En qué te ayudo hoy?</h2>
+      <h2 class="hero-title">${t("composer.placeholder")}</h2>
       <div class="ag-starter-grid">
-        <button class="ag-starter" data-ag-prompt="Analiza la arquitectura de este proyecto y propón mejoras." type="button">Analizar proyecto</button>
-        <button class="ag-starter" data-ag-prompt="Audita posibles bugs, seguridad y rendimiento en el código actual." type="button">Buscar bugs</button>
-        <button class="ag-starter" data-ag-prompt="Diseña e implementa una nueva funcionalidad siguiendo TDD." type="button">Nueva feature</button>
-        <button class="ag-starter" data-ag-prompt="Revisa los cambios Git actuales y prepara un resumen de commit." type="button">Revisar cambios</button>
+        <button class="ag-starter" data-ag-prompt="${escapeHtml(t('starter.analyze.prompt'))}" type="button">${t("starter.analyze")}</button>
+        <button class="ag-starter" data-ag-prompt="${escapeHtml(t('starter.bugs.prompt'))}" type="button">${t("starter.bugs")}</button>
+        <button class="ag-starter" data-ag-prompt="${escapeHtml(t('starter.feature.prompt'))}" type="button">${t("starter.feature")}</button>
+        <button class="ag-starter" data-ag-prompt="${escapeHtml(t('starter.review.prompt'))}" type="button">${t("starter.review")}</button>
       </div>
     </div>
   `;

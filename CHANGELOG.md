@@ -6,11 +6,20 @@ Las notas detalladas y los instaladores de cada versión están en [Releases](ht
 
 ## [0.5.0] - 2026-12-18 (rama `Beta5`, pendiente de publicar)
 ### Cambiado
-- **Actualización de interfaz:** nueva paleta desaturada (el acento neón `#00ffbb` pasa a un verde-grisáceo `#5fb8a0` en toda la app) y brillos/sombras reducidos para bajar la carga visual general, manteniendo la estructura de paneles existente (barra lateral, centro de chat, panel derecho de código/terminal/logs).
+- **Actualización de interfaz:** paleta desaturada (el acento neón `#00ffbb` pasa a un verde-grisáceo `#5fb8a0`), brillos y sombras reducidos, saludo y campo de mensaje centrados cuando el chat está vacío, y la barra de herramientas de la izquierda pasa a una cuadrícula de 3 columnas.
+- **Modo claro corregido:** los colores fijos de `styles.css` (superposiciones, sombras, paneles y textos sobre color) pasan a variables (`--nv-ov`, `--nv-deep`, `--nv-panel`, `--nv-shadow`, `--nv-text-strong`, `--nv-on-primary`…) definidas en ambos temas. La ventana nativa también cambia de aspecto (`set_window_theme`).
 ### Añadido
-- **Apariencia** en Ajustes: tema **Automático / Oscuro / Claro** y **tamaño de texto** (Pequeño/Normal/Grande/Muy grande), guardados solo en este equipo (`localStorage`), sin tocar el backend de Rust.
+- **Menú «+»** en el campo de mensaje: adjuntar archivo, captura de una zona/ventana/pantalla completa (`screencapture` de macOS, con permiso de Grabación de pantalla), pegar imagen del portapapeles y elegir archivos desde el proyecto.
+- **Pegar imágenes con ⌘V y arrastrar y soltar** archivos sobre el chat (`attach_bytes`, con validación de formato y límite de tamaño antes de decodificar).
+- **Biblioteca** en la barra lateral: archivos adjuntos y bloques de código de tus chats, con filtros por tipo y proyecto, y copiar código.
+- **Buscador de chats** en la barra lateral (filtrado local).
+- **Idiomas:** español, inglés y portugués para la barra lateral, el campo de mensaje, la cabecera, el panel derecho, la biblioteca y Ajustes. El idioma se guarda en `preferences.json`. Los demás textos dinámicos siguen en español por ahora.
+- **Apariencia** en Ajustes: tema Automático/Oscuro/Claro, idioma y tamaño de texto.
+- Iconos Lucide (ISC/MIT) en los controles nuevos.
+- Pruebas: contraste WCAG ≥ 4.5:1 en claro y oscuro (Playwright), humo de la UI con puente Tauri simulado, diccionarios de idiomas y extracción de la biblioteca; tests de Rust para adjuntos, capturas, tema de ventana e idioma.
 ### Notas
-- Sin cambios de backend (Rust/Tauri); todo el trabajo es de `ui/` (CSS + un módulo nuevo `ui/v050.js`).
+- La ventana desactiva `dragDropEnabled` de Tauri para que funcione el arrastrar y soltar HTML5.
+- Nueva dependencia de desarrollo: `playwright-core`.
 
 ## [0.4.2] - 2026-12-18
 > **Nota de ramas:** desde esta versión `main` es la única rama de desarrollo y `beta` se eliminó. El trabajo paralelo de `beta` (`extras.rs`: chat compatible con OpenAI, Gamma, anti-reposo en Windows/Linux, pegar/arrastrar archivos) se conserva en la rama `archive/beta-0.4.2-extras` para integrarlo en una versión posterior.
