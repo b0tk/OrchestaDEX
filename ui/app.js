@@ -1006,17 +1006,26 @@ function renderLeftSidebar() {
       }
       ${
         state.recentProjects.length
-          ? `<div class="side-card">
-               <span class="side-label">Proyectos recientes</span>
-               <div class="tree-list">
+          ? `<section class="recent-panel" aria-labelledby="recent-panel-title">
+               <header class="recent-panel-head">
+                 <span id="recent-panel-title" class="recent-panel-title">Proyectos recientes</span>
+                 <span class="recent-panel-count">${Math.min(state.recentProjects.length, 5)}</span>
+               </header>
+               <div class="recent-panel-list">
                  ${state.recentProjects
                    .slice(0, 5)
-                   .map(
-                     (p) => `<button class="tree-item ${p === state.workspaceRoot ? "active" : ""}" data-recent="${escapeHtml(p)}" type="button"><span>▸</span><span class="tree-name">${escapeHtml(p.split(/[\\/]/).pop() || p)}</span></button>`
-                   )
+                   .map((p) => {
+                     const parts = p.split(/[\\/]/).filter(Boolean);
+                     const name = parts.pop() || p;
+                     const where = parts.slice(-2).join("/");
+                     return `<button class="recent-item ${p === state.workspaceRoot ? "active" : ""}" data-recent="${escapeHtml(p)}" type="button" title="${escapeHtml(p)}">
+                       <span class="recent-ico" aria-hidden="true">▸</span>
+                       <span class="recent-text"><span class="recent-name">${escapeHtml(name)}</span>${where ? `<span class="recent-path">${escapeHtml(where)}</span>` : ""}</span>
+                     </button>`;
+                   })
                    .join("")}
                </div>
-             </div>`
+             </section>`
           : ""
       }
     `;
@@ -2512,17 +2521,18 @@ async function sendChatOrOrchestrate(inputId = "chat-input") {
     if (att.count) showToast("Escribe qué quieres hacer con los archivos adjuntos.", true);
     return;
   }
-  // Las imágenes solo viajan en «IA directa» y a proveedores que las admitan.
-  // Se valida antes de vaciar el cuadro para no perder lo escrito.
+  // Las imágenes viajan con la sesión de cada cuenta (Claude, ChatGPT, Gemini) o con
+  // una API/modelo local; no hace falta API key. Se valida antes de vaciar el cuadro.
   if (att.images.length) {
-    if (state.chatMode !== "chat") {
-      showToast("Las imágenes solo se pueden enviar en modo «IA directa». Cambia de modo o quita las imágenes.", true);
-      return;
-    }
-    const picked = resolveDirectTarget(document.getElementById("select-chat-model")?.value, promptText).primary;
-    if (!picked || !window.OrchestaCore.providerSupportsImages(picked.provider)) {
+    const core = window.OrchestaCore;
+    const targets =
+      state.chatMode === "chat"
+        ? [resolveDirectTarget(document.getElementById("select-chat-model")?.value, promptText).primary]
+        : ["select-planner", "select-executor"].map((id) => findModelTargetById(document.getElementById(id)?.value));
+    const bad = targets.find((tg) => !tg || !core.providerSupportsImages(tg.provider));
+    if (bad !== undefined) {
       showToast(
-        `${picked?.label || "Esta IA"} no admite imágenes. Elige un modelo con API (Anthropic, OpenAI, Gemini u Ollama) o quita la imagen.`,
+        `${bad?.label || "Esta IA"} no puede leer imágenes. Elige Claude, ChatGPT, Gemini u Ollama (con tu sesión iniciada) o quita la imagen.`,
         true
       );
       return;
@@ -2628,6 +2638,7 @@ async function sendChatOrOrchestrate(inputId = "chat-input") {
         systemContext: sysCtx,
         projectRoot: state.workspaceRoot,
         fallbacks: orchFallbacks,
+        images: att.images.map((i) => ({ mime: i.mime, data: i.data })),
       });
     }
   } catch (err) {

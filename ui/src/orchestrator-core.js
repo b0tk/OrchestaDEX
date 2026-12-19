@@ -743,9 +743,9 @@ export function buildHistoryContents(messages, { limit = 10, budget = DOC_HISTOR
   return out;
 }
 
-/** Espejo de `provider_supports_images` (Rust): solo las APIs directas aceptan imágenes. */
+/** Espejo de `provider_supports_images` (Rust): APIs directas y cuentas con sesión (sin API key). */
 export function providerSupportsImages(provider) {
-  return ["anthropic", "openai", "gemini", "ollama", "local_openai"].includes(provider);
+  return ["anthropic", "openai", "gemini", "ollama", "local_openai", "claude_cli", "codex_cli", "gemini_cli"].includes(provider);
 }
 
 export function canAddAttachment(current, next) {

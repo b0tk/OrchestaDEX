@@ -275,9 +275,98 @@ pub struct ImagePart {
     pub data: String,
 }
 
-/// APIs directas con entrada de imágenes. Las CLIs de IA no las admiten.
+/// Proveedores con entrada de imágenes: las APIs directas (base64 en la petición)
+/// y las cuentas con sesión iniciada (Claude, ChatGPT/Codex, Gemini), que reciben
+/// las imágenes como archivos temporales; no requieren API key. `agy_cli` no
+/// tiene entrada de imágenes.
 pub fn provider_supports_images(provider: &str) -> bool {
-    matches!(provider, "anthropic" | "openai" | "gemini" | "ollama" | "local_openai")
+    matches!(
+        provider,
+        "anthropic" | "openai" | "gemini" | "ollama" | "local_openai"
+            | "claude_cli" | "codex_cli" | "gemini_cli"
+    )
+}
+
+/// Imágenes del mensaje volcadas a una carpeta temporal privada para las CLIs.
+/// La carpeta se borra al soltar el valor (fin de la ejecución).
+pub struct StagedImages {
+    pub dir: Option<std::path::PathBuf>,
+    pub paths: Vec<std::path::PathBuf>,
+}
+
+impl StagedImages {
+    /// Texto que se añade al prompt para que la CLI abra las imágenes.
+    pub fn prompt_note(&self) -> String {
+        if self.paths.is_empty() {
+            return String::new();
+        }
+        let list = self
+            .paths
+            .iter()
+            .map(|p| format!("- {}", p.display()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        format!(
+            "\n\n[El usuario adjuntó {} imagen(es) como archivos. Ábrelas y analízalas antes de responder:\n{list}]",
+            self.paths.len()
+        )
+    }
+}
+
+impl Drop for StagedImages {
+    fn drop(&mut self) {
+        if let Some(d) = &self.dir {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+}
+
+fn image_ext(mime: &str) -> &'static str {
+    match mime {
+        "image/jpeg" => "jpg",
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        _ => "png",
+    }
+}
+
+/// Escribe las imágenes de los mensajes en `$TMP/orchestadex-img-<run>-<n>/`
+/// (permisos 0700 en Unix). Sin imágenes no crea nada.
+pub fn stage_images(run_id: &str, messages: &[ChatMessage]) -> Result<StagedImages, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let images: Vec<&ImagePart> = messages.iter().flat_map(|m| m.images.iter()).collect();
+    if images.is_empty() {
+        return Ok(StagedImages { dir: None, paths: vec![] });
+    }
+    let safe: String = run_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+        .collect();
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("orchestadex-img-{safe}-{nonce}"));
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder
+        .create(&dir)
+        .map_err(|e| format!("No se pudo preparar la carpeta temporal de imágenes: {e}"))?;
+    let mut staged = StagedImages { dir: Some(dir.clone()), paths: vec![] };
+    for (i, img) in images.iter().enumerate() {
+        let bytes = STANDARD
+            .decode(img.data.as_bytes())
+            .map_err(|_| "Una imagen adjunta está dañada (base64 inválido).".to_string())?;
+        let path = dir.join(format!("imagen-{}.{}", i + 1, image_ext(&img.mime)));
+        std::fs::write(&path, bytes)
+            .map_err(|e| format!("No se pudo guardar la imagen adjunta: {e}"))?;
+        staged.paths.push(path);
+    }
+    Ok(staged)
 }
 
 /// Con imágenes en el mensaje: la IA elegida debe admitirlas y se descartan
@@ -288,7 +377,7 @@ pub fn filter_for_images(
 ) -> Result<Vec<ModelTarget>, String> {
     if !provider_supports_images(&primary.provider) {
         return Err(format!(
-            "{} no admite imágenes. Elige un modelo de Anthropic, OpenAI, Gemini u Ollama con API (no la CLI) o quita la imagen.",
+            "{} no admite imágenes. Elige Claude, ChatGPT, Gemini u Ollama (con tu sesión iniciada) o quita la imagen.",
             primary.label.clone().unwrap_or_else(|| primary.model.clone())
         ));
     }
@@ -493,7 +582,15 @@ impl AiManager {
         system_context: String,
         project_root: Option<String>,
         fallbacks: Vec<ModelTarget>,
+        images: Vec<ImagePart>,
     ) -> Result<(), String> {
+        // Las imágenes van al Planner y al Executor: ambos deben poder verlas.
+        let fallbacks = if images.is_empty() {
+            fallbacks
+        } else {
+            let fb = filter_for_images(&planner, &fallbacks)?;
+            filter_for_images(&executor, &fb)?
+        };
         let (tx, mut rx) = oneshot::channel::<()>();
         {
             let mut guard = self.cancels.lock().unwrap_or_else(|e| e.into_inner());
@@ -516,7 +613,7 @@ impl AiManager {
             content: format!(
                 "Actúa como Arquitecto Planificador. Analiza el contexto del proyecto y entrega un plan numerado conciso (archivos a tocar y pasos exactos) para resolver:\n\n{prompt}"
             ),
-            images: vec![],
+            images: images.clone(),
         }];
 
         let plan_sys = compose_system_prompt(&base_sys, Some("planner"), project_root.as_deref());
@@ -554,7 +651,7 @@ impl AiManager {
             content: format!(
                 "Actúa como Ingeniero Ejecutor. Sigue este plan al pie de la letra:\n\n{plan_text}\n\nSolicitud original:\n{prompt}\n\nCuando generes archivos completos o modificados, envuélvelos opcionalmente así:\n<<<FILE:ruta/relativa.ext>>>\n(código completo)\n<<<END>>>"
             ),
-            images: vec![],
+            images,
         }];
 
         let exec_sys = compose_system_prompt(&base_sys, Some("executor"), project_root.as_deref());
@@ -851,11 +948,17 @@ async fn stream_claude_cli(
     let bin = which_cli("claude").ok_or_else(|| {
         "Inicia sesión con Claude en Cuentas e IAs para activar Claude.".to_string()
     })?;
-    let combined = build_cli_prompt(messages, system_prompt);
+    let staged = stage_images(run_id, messages)?;
+    let combined = format!("{}{}", build_cli_prompt(messages, system_prompt), staged.prompt_note());
+    let img_dir = staged.dir.as_ref().map(|d| d.to_string_lossy().to_string());
 
     #[cfg(target_os = "windows")]
     {
         let mut args = vec!["-p", "--output-format", "text"];
+        if let Some(d) = img_dir.as_deref() {
+            args.push("--add-dir");
+            args.push(d);
+        }
         if !model.trim().is_empty() && model != "default" {
             args.push("--model");
             args.push(model);
@@ -867,7 +970,13 @@ async fn stream_claude_cli(
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let mut args = vec!["-p", combined.as_str(), "--output-format", "text"];
+        let mut args = vec!["-p", combined.as_str()];
+        if let Some(d) = img_dir.as_deref() {
+            args.push("--add-dir");
+            args.push(d);
+        }
+        args.push("--output-format");
+        args.push("text");
         if !model.trim().is_empty() && model != "default" {
             args.push("--model");
             args.push(model);
@@ -890,11 +999,19 @@ async fn stream_codex_cli(
     let bin = which_cli("codex").ok_or_else(|| {
         "Inicia sesión con ChatGPT en Cuentas e IAs para activar Codex/ChatGPT.".to_string()
     })?;
+    let staged = stage_images(run_id, messages)?;
     let combined = build_cli_prompt(messages, system_prompt);
+    // `-i` admite varios valores: se coloca siempre antes de otra bandera.
+    let img_paths: Vec<String> = staged.paths.iter().map(|p| p.to_string_lossy().to_string()).collect();
 
     #[cfg(target_os = "windows")]
     {
-        let mut args = vec!["exec", "--skip-git-repo-check"];
+        let mut args = vec!["exec"];
+        for p in &img_paths {
+            args.push("-i");
+            args.push(p.as_str());
+        }
+        args.push("--skip-git-repo-check");
         if !model.trim().is_empty() && model != "default" {
             args.push("-m");
             args.push(model);
@@ -910,7 +1027,12 @@ async fn stream_codex_cli(
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let mut args = vec!["exec", "--skip-git-repo-check"];
+        let mut args = vec!["exec"];
+        for p in &img_paths {
+            args.push("-i");
+            args.push(p.as_str());
+        }
+        args.push("--skip-git-repo-check");
         if !model.trim().is_empty() && model != "default" {
             args.push("-m");
             args.push(model);
@@ -937,12 +1059,20 @@ async fn stream_gemini_cli(
         Some(p) => p,
         None => ensure_npm_cli(app, "gemini", "@google/gemini-cli").await?,
     };
-    let combined = build_cli_prompt(messages, system_prompt);
+    let staged = stage_images(run_id, messages)?;
+    // Gemini lee los archivos referenciados con `@ruta` dentro del espacio de trabajo.
+    let at_refs: String = staged.paths.iter().map(|p| format!("\n@{}", p.display())).collect();
+    let combined = format!("{}{}{}", build_cli_prompt(messages, system_prompt), staged.prompt_note(), at_refs);
+    let img_dir = staged.dir.as_ref().map(|d| d.to_string_lossy().to_string());
 
     #[cfg(target_os = "windows")]
     {
         if combined.len() <= 24_000 {
             let mut args = vec!["-p", combined.as_str()];
+            if let Some(d) = img_dir.as_deref() {
+                args.push("--include-directories");
+                args.push(d);
+            }
             if !model.trim().is_empty() && model != "default" {
                 args.push("-m");
                 args.push(model);
@@ -952,6 +1082,10 @@ async fn stream_gemini_cli(
             stream_cli_lines(app, run_id, stage, cmd, "Gemini").await
         } else {
             let mut args = vec!["-p", ""];
+            if let Some(d) = img_dir.as_deref() {
+                args.push("--include-directories");
+                args.push(d);
+            }
             if !model.trim().is_empty() && model != "default" {
                 args.push("-m");
                 args.push(model);
@@ -964,6 +1098,10 @@ async fn stream_gemini_cli(
     #[cfg(not(target_os = "windows"))]
     {
         let mut args = vec!["-p", combined.as_str()];
+        if let Some(d) = img_dir.as_deref() {
+            args.push("--include-directories");
+            args.push(d);
+        }
         if !model.trim().is_empty() && model != "default" {
             args.push("-m");
             args.push(model);
@@ -1434,29 +1572,65 @@ mod tests {
     }
 
     #[test]
-    fn solo_las_apis_directas_admiten_imagenes() {
-        for p in ["anthropic", "openai", "gemini", "ollama", "local_openai"] {
+    fn apis_y_cuentas_con_sesion_admiten_imagenes() {
+        for p in [
+            "anthropic", "openai", "gemini", "ollama", "local_openai",
+            "claude_cli", "codex_cli", "gemini_cli",
+        ] {
             assert!(provider_supports_images(p), "{p}");
         }
-        for p in ["claude_cli", "codex_cli", "gemini_cli", "agy_cli"] {
-            assert!(!provider_supports_images(p), "{p}");
-        }
+        assert!(!provider_supports_images("agy_cli"));
     }
 
     #[test]
     fn imagen_con_ia_sin_soporte_da_error_claro() {
-        let primary = t("claude_cli", "x");
+        let primary = t("agy_cli", "x");
         let err = filter_for_images(&primary, &[]).unwrap_err();
         assert!(err.contains("no admite imágenes"), "{err}");
+        assert!(!err.contains("API"), "no debe exigir API: {err}");
     }
 
     #[test]
     fn imagen_descarta_fallbacks_sin_soporte() {
         let primary = t("anthropic", "a");
-        let fb = vec![t("claude_cli", "c"), t("openai", "o")];
+        let fb = vec![t("agy_cli", "c"), t("openai", "o")];
         let out = filter_for_images(&primary, &fb).unwrap();
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].provider, "openai");
+    }
+
+    #[test]
+    fn stage_images_escribe_archivos_y_los_borra_al_soltar() {
+        let m = ChatMessage {
+            role: "user".into(),
+            content: "hola".into(),
+            images: vec![ImagePart { mime: "image/png".into(), data: "QUJD".into() }],
+        };
+        let dir;
+        {
+            let staged = stage_images("run_test/../x", &[m]).unwrap();
+            assert_eq!(staged.paths.len(), 1);
+            let path = &staged.paths[0];
+            assert_eq!(path.extension().unwrap(), "png");
+            assert_eq!(std::fs::read(path).unwrap(), b"ABC");
+            dir = staged.dir.clone().unwrap();
+            assert!(dir.starts_with(std::env::temp_dir()), "{dir:?}");
+            assert!(staged.prompt_note().contains(path.to_str().unwrap()));
+        }
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn stage_images_sin_imagenes_no_crea_nada() {
+        let staged = stage_images("r", &[msg(vec![])]).unwrap();
+        assert!(staged.dir.is_none() && staged.paths.is_empty());
+        assert!(staged.prompt_note().is_empty());
+    }
+
+    #[test]
+    fn stage_images_rechaza_base64_invalido() {
+        let m = msg(vec![ImagePart { mime: "image/png".into(), data: "***".into() }]);
+        assert!(stage_images("r", &[m]).is_err());
     }
 
     #[test]

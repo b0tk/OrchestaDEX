@@ -3256,3 +3256,66 @@ html[data-os="windows"] .win-btn--close:hover {
 /* Chat vacío: el campo de mensaje queda centrado bajo el saludo */
 .ag-main:has(.ag-hero) { justify-content: center; }
 .ag-main:has(.ag-hero) .chat-messages { flex: 0 0 auto; overflow: visible; }
+
+/* ── Panel «Proyectos recientes» (0.5.0): bloque propio, legible en claro y oscuro ── */
+.recent-panel {
+  margin-top: 10px;
+  background: var(--nv-surface);
+  border: 1px solid var(--nv-border);
+  border-radius: var(--r-md);
+  box-shadow: 0 1px 2px rgba(var(--nv-shadow), 0.18);
+  overflow: hidden;
+}
+.recent-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  background: var(--nv-primary-08);
+  border-bottom: 1px solid var(--nv-border);
+}
+.recent-panel-title {
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: var(--nv-text);
+}
+.recent-panel-count {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--nv-primary-16);
+  color: var(--nv-primary);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+.recent-panel-list {
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  gap: 2px;
+}
+.recent-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--nv-text);
+  font: 12.5px/1.35 var(--font);
+  padding: 7px 8px;
+  border-radius: var(--r-sm);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  cursor: pointer;
+}
+.recent-item:hover { background: var(--nv-hover); }
+.recent-item:focus-visible { outline: 2px solid var(--nv-primary); outline-offset: -2px; }
+.recent-item.active { background: var(--nv-primary-08); box-shadow: inset 2px 0 0 var(--nv-primary); }
+.recent-item.active .recent-name { color: var(--nv-primary); }
+.recent-ico { color: var(--nv-muted); font-size: 11px; flex: none; }
+.recent-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.recent-name, .recent-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-name { font-weight: 550; }
+.recent-path { font-size: 11px; color: var(--nv-muted); }

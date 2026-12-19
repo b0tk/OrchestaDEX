@@ -445,9 +445,9 @@ test("buildHistoryContents deja pasar mensajes sin documentos y respeta el lími
   ]);
 });
 
-test("providerSupportsImages solo acepta las APIs directas", () => {
-  for (const p of ["anthropic", "openai", "gemini", "ollama", "local_openai"]) assert.equal(providerSupportsImages(p), true, p);
-  for (const p of ["claude_cli", "codex_cli", "gemini_cli", "agy_cli", "", undefined]) assert.equal(providerSupportsImages(p), false, String(p));
+test("providerSupportsImages acepta APIs directas y cuentas con sesión (sin API key)", () => {
+  for (const p of ["anthropic", "openai", "gemini", "ollama", "local_openai", "claude_cli", "codex_cli", "gemini_cli"]) assert.equal(providerSupportsImages(p), true, p);
+  for (const p of ["agy_cli", "", undefined]) assert.equal(providerSupportsImages(p), false, String(p));
 });
 
 test("canAddAttachment limita cantidad total e imágenes", () => {

@@ -492,6 +492,7 @@ async fn ai_orchestrate(
     system_context: String,
     project_root: Option<String>,
     fallbacks: Option<Vec<ModelTarget>>,
+    images: Option<Vec<ai::ImagePart>>,
 ) -> Result<(), String> {
     state
         .ai
@@ -505,6 +506,7 @@ async fn ai_orchestrate(
             system_context,
             project_root,
             fallbacks.unwrap_or_default(),
+            images.unwrap_or_default(),
         )
         .await
 }
