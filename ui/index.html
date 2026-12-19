@@ -6,6 +6,22 @@
     <title>OrchestaDex</title>
     <link rel="stylesheet" href="./dist/xterm.css" />
     <link rel="stylesheet" href="./styles.css" />
+    <script>
+      // v0.5.0: aplica el tema guardado antes de pintar, para evitar parpadeo.
+      (function () {
+        try {
+          var pref = localStorage.getItem("odx-appearance") || "system";
+          var resolved = pref === "light" || pref === "dark"
+            ? pref
+            : (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+          document.documentElement.setAttribute("data-theme", resolved);
+          var scale = parseFloat(localStorage.getItem("odx-font-scale"));
+          if (Number.isFinite(scale) && scale >= 0.8 && scale <= 1.4) {
+            document.documentElement.style.setProperty("--nv-font-scale", String(scale));
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="app" class="app">
@@ -230,5 +246,6 @@
     <script src="./app.js"></script>
     <script src="./v040.js"></script>
     <script src="./v042.js"></script>
+    <script src="./v050.js"></script>
   </body>
 </html>

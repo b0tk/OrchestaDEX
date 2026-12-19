@@ -4,6 +4,14 @@ Todos los cambios relevantes de OrchestaDex. El formato sigue [Keep a Changelog]
 
 Las notas detalladas y los instaladores de cada versión están en [Releases](https://github.com/b0tk/OrchestaDEX/releases).
 
+## [0.5.0] - 2026-12-18 (rama `Beta5`, pendiente de publicar)
+### Cambiado
+- **Actualización de interfaz:** nueva paleta desaturada (el acento neón `#00ffbb` pasa a un verde-grisáceo `#5fb8a0` en toda la app) y brillos/sombras reducidos para bajar la carga visual general, manteniendo la estructura de paneles existente (barra lateral, centro de chat, panel derecho de código/terminal/logs).
+### Añadido
+- **Apariencia** en Ajustes: tema **Automático / Oscuro / Claro** y **tamaño de texto** (Pequeño/Normal/Grande/Muy grande), guardados solo en este equipo (`localStorage`), sin tocar el backend de Rust.
+### Notas
+- Sin cambios de backend (Rust/Tauri); todo el trabajo es de `ui/` (CSS + un módulo nuevo `ui/v050.js`).
+
 ## [0.4.2] - 2026-12-18
 > **Nota de ramas:** desde esta versión `main` es la única rama de desarrollo y `beta` se eliminó. El trabajo paralelo de `beta` (`extras.rs`: chat compatible con OpenAI, Gamma, anti-reposo en Windows/Linux, pegar/arrastrar archivos) se conserva en la rama `archive/beta-0.4.2-extras` para integrarlo en una versión posterior.
 

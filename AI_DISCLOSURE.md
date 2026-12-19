@@ -28,6 +28,7 @@ Esta tabla recoge los cambios que se hicieron con un asistente de IA (generació
 | CI: builds por tag, DMG Intel, publicación tolerante a fallos | `.github/workflows/ci.yml` | Generación de código |
 | **v0.4.x**: xtool, modo Turbo/Cauteloso, equipos enlazados, control remoto, CLI de Linux | `crates/odx-core/**`, `cli/**`, `src-tauri/src/link.rs`, `src-tauri/src/ai.rs`, `ui/v040.js` | Generación de código (módulos nuevos completos) |
 | **v0.4.2**: ajustes (mantener despierto, perfil, conexiones), adjuntos en el chat (PDF → Markdown, imágenes), conector de Manus | `src-tauri/src/attachments.rs`, `keepawake.rs`, `prefs.rs`, `connectors.rs`, `ai.rs`, `lib.rs`, `updater.rs`, `ui/v042.js`, `ui/src/orchestrator-core.js`, `ui/app.js`, `ui/index.html`, `ui/styles.css`, tests asociados | Generación de código (módulos nuevos completos) con pruebas escritas junto al código |
+| **v0.5.0**: actualización de interfaz (paleta desaturada, brillos reducidos) y Apariencia (tema claro/oscuro/sistema, tamaño de texto) | `ui/styles.css`, `ui/index.html`, `ui/v050.js` (módulo nuevo, solo `localStorage`, sin cambios de backend) | Generación de código (módulo nuevo completo) |
 | Documentación, sitio web y archivos de comunidad | `README.md`, `docs/**`, `AI_DISCLOSURE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `.github/**` | Redacción y maquetación |
 
 Lo escrito a mano o sin uso conocido de IA:
