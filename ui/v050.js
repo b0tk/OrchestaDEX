@@ -32,6 +32,9 @@ function v050ResolveTheme(pref) {
 function v050ApplyTheme(pref) {
   const resolved = v050ResolveTheme(pref);
   document.documentElement.setAttribute("data-theme", resolved);
+  // Aspecto nativo de la ventana (si no hay puente Tauri, el fondo opaco de la UI basta).
+  const inv = window.__TAURI__?.core?.invoke;
+  if (inv) inv("set_window_theme", { theme: pref === "system" ? "system" : resolved }).catch(() => {});
 }
 
 function v050ApplyFontScale(scale) {

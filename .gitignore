@@ -11,3 +11,4 @@ pnpm-workspace.yaml
 cli/target/
 crates/odx-core/target/
 *.msi
+scripts/.shots/

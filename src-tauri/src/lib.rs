@@ -57,6 +57,42 @@ fn prefs_view(state: &AppState, p: prefs::AppPrefs) -> PrefsView {
     }
 }
 
+/// Traduce la preferencia de la UI ("light" | "dark" | "system") al tema de la ventana.
+/// `None` devuelve el control al sistema operativo.
+fn parse_window_theme(theme: &str) -> Result<Option<tauri::Theme>, String> {
+    match theme {
+        "light" => Ok(Some(tauri::Theme::Light)),
+        "dark" => Ok(Some(tauri::Theme::Dark)),
+        "system" => Ok(None),
+        other => Err(format!("tema desconocido: {other}")),
+    }
+}
+
+/// Cambia el aspecto nativo de la ventana (barra, sombra, material) al tema elegido.
+#[tauri::command]
+fn set_window_theme(window: tauri::WebviewWindow, theme: String) -> Result<(), String> {
+    let t = parse_window_theme(&theme)?;
+    window.set_theme(t).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod window_theme_tests {
+    use super::parse_window_theme;
+
+    #[test]
+    fn maps_known_themes() {
+        assert_eq!(parse_window_theme("light").unwrap(), Some(tauri::Theme::Light));
+        assert_eq!(parse_window_theme("dark").unwrap(), Some(tauri::Theme::Dark));
+        assert_eq!(parse_window_theme("system").unwrap(), None);
+    }
+
+    #[test]
+    fn rejects_unknown_theme() {
+        assert!(parse_window_theme("neon").is_err());
+        assert!(parse_window_theme("").is_err());
+    }
+}
+
 #[tauri::command]
 fn get_prefs(state: State<'_, AppState>) -> PrefsView {
     prefs_view(&state, prefs::load())
@@ -763,6 +799,7 @@ pub fn run() {
             get_default_shell_name,
             get_prefs,
             set_keep_awake,
+            set_window_theme,
             save_profile,
             pick_attachments,
             list_connectors,
