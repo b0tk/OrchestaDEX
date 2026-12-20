@@ -14,6 +14,7 @@ pub mod client;
 pub mod crypto;
 pub mod discovery;
 pub mod identity;
+pub mod loop_ctrl;
 pub mod paths;
 pub mod peers;
 pub mod registry;

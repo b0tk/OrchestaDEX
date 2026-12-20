@@ -33,6 +33,16 @@ pub struct AppPrefs {
     /// Idioma de la interfaz: "es", "en", "pt" o "" (automático según el sistema).
     #[serde(default)]
     pub language: String,
+    /// Vueltas máximas del bucle de IA (1..=20). Por defecto 5.
+    #[serde(default = "default_loop_iters")]
+    pub loop_max_iters: u32,
+    /// El usuario aceptó el aviso de riesgo del bucle (escritura autónoma).
+    #[serde(default)]
+    pub loop_confirmed: bool,
+}
+
+fn default_loop_iters() -> u32 {
+    odx_core::loop_ctrl::DEFAULT_MAX_ITERS
 }
 
 /// Valida el idioma elegido. Acepta variantes regionales ("pt-BR" → "pt"); "" = automático.
@@ -96,6 +106,7 @@ pub fn prefs_path() -> PathBuf {
 pub fn load_from(path: &Path) -> AppPrefs {
     let mut p: AppPrefs = read_json(path);
     p.profile = p.profile.sanitized();
+    p.loop_max_iters = odx_core::loop_ctrl::clamp_iters(p.loop_max_iters);
     p
 }
 
@@ -146,6 +157,17 @@ mod tests {
     }
 
     #[test]
+    fn preferencias_antiguas_reciben_valores_de_bucle_por_defecto() {
+        let path = tmp();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, r#"{"keep_awake": true, "language": "es"}"#).unwrap();
+        let p = load_from(&path);
+        assert!(p.keep_awake);
+        assert_eq!(p.loop_max_iters, 5);
+        assert!(!p.loop_confirmed);
+    }
+
+    #[test]
     fn archivo_inexistente_da_valores_por_defecto() {
         let p = load_from(&tmp());
         assert!(!p.keep_awake);
@@ -163,6 +185,8 @@ mod tests {
                 notes: "Responde breve".into(),
             },
             language: "en".into(),
+            loop_max_iters: 7,
+            loop_confirmed: true,
         };
         save_to(&path, &prefs).unwrap();
         assert_eq!(load_from(&path), prefs);

@@ -47,6 +47,8 @@ struct PrefsView {
     keep_awake_supported: bool,
     profile: prefs::UserProfile,
     language: String,
+    loop_max_iters: u32,
+    loop_confirmed: bool,
 }
 
 fn prefs_view(state: &AppState, p: prefs::AppPrefs) -> PrefsView {
@@ -56,6 +58,8 @@ fn prefs_view(state: &AppState, p: prefs::AppPrefs) -> PrefsView {
         keep_awake_supported: cfg!(target_os = "macos"),
         profile: p.profile,
         language: p.language,
+        loop_max_iters: p.loop_max_iters,
+        loop_confirmed: p.loop_confirmed,
     }
 }
 
@@ -538,6 +542,52 @@ fn reset_usage(app: AppHandle, key: String) -> Vec<usage::UsageView> {
     usage::snapshot()
 }
 
+/// Bucle de IA (0.5.1). Solo con carpeta de proyecto abierta; reutiliza el modo de acceso actual.
+#[tauri::command]
+async fn ai_loop(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    run_id: String,
+    goal: String,
+    target: ModelTarget,
+    system_context: String,
+    project_root: Option<String>,
+    fallbacks: Option<Vec<ModelTarget>>,
+    max_iters: Option<u32>,
+) -> Result<ai::LoopOutcome, String> {
+    let root = project_root
+        .filter(|r| !r.trim().is_empty())
+        .ok_or_else(|| "El bucle necesita una carpeta de proyecto abierta.".to_string())?;
+    let max = max_iters.unwrap_or(odx_core::loop_ctrl::DEFAULT_MAX_ITERS);
+    state
+        .ai
+        .run_loop(
+            app,
+            run_id,
+            goal,
+            target,
+            system_context,
+            root,
+            fallbacks.unwrap_or_default(),
+            max,
+        )
+        .await
+}
+
+/// Guarda el máximo de vueltas del bucle y si el usuario aceptó el aviso de riesgo.
+#[tauri::command]
+fn save_loop_prefs(
+    state: State<'_, AppState>,
+    max_iters: u32,
+    confirmed: bool,
+) -> Result<PrefsView, String> {
+    let mut p = prefs::load();
+    p.loop_max_iters = odx_core::loop_ctrl::clamp_iters(max_iters);
+    p.loop_confirmed = p.loop_confirmed || confirmed;
+    let saved = prefs::save(&p)?;
+    Ok(prefs_view(&state, saved))
+}
+
 #[tauri::command]
 fn ai_cancel(state: State<'_, AppState>, run_id: String) {
     state.ai.cancel(&run_id);
@@ -890,6 +940,8 @@ pub fn run() {
             ai_chat_stream,
             ai_orchestrate,
             ai_cancel,
+            ai_loop,
+            save_loop_prefs,
             search_github_skills,
             preview_github_skill,
             install_skill,

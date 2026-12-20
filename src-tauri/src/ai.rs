@@ -2,6 +2,7 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -14,6 +15,7 @@ use crate::logs::emit_log;
 use crate::migration::active_migrated_context_prompt;
 use crate::project_config::project_skills_and_context_prompt;
 use crate::usage;
+use odx_core::loop_ctrl::{self, Step, StopReason};
 
 /// Modo IA directa rápida: solo el contexto que manda la UI, sin Gentle,
 /// skills ni contexto migrado, para que la primera respuesta llegue antes.
@@ -475,17 +477,181 @@ pub struct AiEditsEvent {
     pub edits: Vec<ProposedFileEdit>,
 }
 
+/// Estado de un bucle en curso: bandera que `cancel` activa para que el bucle
+/// no arranque una vuelta nueva aunque no haya una generación registrada.
+type LoopFlags = Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>;
+
 #[derive(Clone, Default)]
 pub struct AiManager {
     cancels: Arc<Mutex<HashMap<String, oneshot::Sender<()>>>>,
+    loop_flags: LoopFlags,
+}
+
+/// Evento `ai://loop`: progreso de un bucle (vuelta actual, máximo y motivo de parada).
+#[derive(Debug, Clone, Serialize)]
+pub struct AiLoopEvent {
+    pub run_id: String,
+    pub iter: u32,
+    pub max: u32,
+    pub reason: Option<String>,
+    pub detail: Option<String>,
+}
+
+/// Resultado final de `ai_loop`.
+#[derive(Debug, Clone, Serialize)]
+pub struct LoopOutcome {
+    pub iterations: u32,
+    pub reason: String,
+    pub detail: Option<String>,
+}
+
+struct LoopFlagGuard {
+    flags: LoopFlags,
+    run_id: String,
+}
+
+impl Drop for LoopFlagGuard {
+    fn drop(&mut self) {
+        let mut guard = self.flags.lock().unwrap_or_else(|e| e.into_inner());
+        guard.remove(&self.run_id);
+    }
+}
+
+fn budget_exhausted(target: &ModelTarget) -> bool {
+    usage::with_store(|s, now| s.is_exhausted(&target.provider, now), false)
+}
+
+fn emit_loop_event(
+    app: &AppHandle,
+    run_id: &str,
+    iter: u32,
+    max: u32,
+    reason: Option<String>,
+    detail: Option<String>,
+) {
+    let _ = app.emit(
+        "ai://loop",
+        AiLoopEvent {
+            run_id: run_id.to_string(),
+            iter,
+            max,
+            reason,
+            detail,
+        },
+    );
 }
 
 impl AiManager {
     pub fn cancel(&self, run_id: &str) {
-        let mut guard = self.cancels.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(tx) = guard.remove(run_id) {
-            let _ = tx.send(());
+        {
+            let mut guard = self.cancels.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(tx) = guard.remove(run_id) {
+                let _ = tx.send(());
+            }
         }
+        let flags = self.loop_flags.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(flag) = flags.get(run_id) {
+            flag.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Bucle de IA (0.5.1): repite `chat_stream` con el objetivo y el resumen de la
+    /// vuelta anterior hasta que la IA escriba `LOOP_DONE`, se agote el presupuesto,
+    /// la salida deje de cambiar, se llegue al tope o el usuario cancele.
+    /// Cada vuelta usa el mismo `run_id`, así que la UI recibe el texto en un solo mensaje.
+    pub async fn run_loop(
+        &self,
+        app: AppHandle,
+        run_id: String,
+        goal: String,
+        target: ModelTarget,
+        system_context: String,
+        project_root: String,
+        fallbacks: Vec<ModelTarget>,
+        max_iters: u32,
+    ) -> Result<LoopOutcome, String> {
+        let max = loop_ctrl::clamp_iters(max_iters);
+        let stop = Arc::new(AtomicBool::new(false));
+        {
+            let mut guard = self.loop_flags.lock().unwrap_or_else(|e| e.into_inner());
+            guard.insert(run_id.clone(), stop.clone());
+        }
+        let _flag_guard = LoopFlagGuard {
+            flags: self.loop_flags.clone(),
+            run_id: run_id.clone(),
+        };
+
+        emit_log(
+            &app,
+            "info",
+            "loop",
+            format!("Bucle iniciado: {} ({}), máximo {max} vueltas", target.provider, target.model),
+        );
+
+        let mut prev: Option<String> = None;
+        let mut iter: u32 = 0;
+        let mut detail: Option<String> = None;
+        let reason = loop {
+            if stop.load(Ordering::SeqCst) {
+                break StopReason::Cancelled;
+            }
+            iter += 1;
+            emit_loop_event(&app, &run_id, iter, max, None, None);
+            emit_chunk(
+                &app,
+                &run_id,
+                "chat",
+                &format!("\n\n---\n**Vuelta {iter}/{max}**\n\n"),
+                false,
+                None,
+            );
+            let msgs = vec![ChatMessage {
+                role: "user".into(),
+                content: loop_ctrl::build_iteration_prompt(&goal, iter, max, prev.as_deref()),
+                images: Vec::new(),
+            }];
+            let res = self
+                .chat_stream(
+                    app.clone(),
+                    run_id.clone(),
+                    target.clone(),
+                    msgs,
+                    system_context.clone(),
+                    Some(project_root.clone()),
+                    false,
+                    fallbacks.clone(),
+                )
+                .await;
+            let text = match res {
+                Ok(t) => t,
+                Err(e) => {
+                    if stop.load(Ordering::SeqCst) {
+                        break StopReason::Cancelled;
+                    }
+                    detail = Some(e.clone());
+                    break StopReason::Error(e);
+                }
+            };
+            let budget_ok = !budget_exhausted(&target);
+            match loop_ctrl::decide(iter, max, &text, prev.as_deref(), budget_ok) {
+                Step::Continue => prev = Some(text),
+                Step::Stop(r) => break r,
+            }
+        };
+
+        let reason_str = reason.as_str().to_string();
+        emit_loop_event(&app, &run_id, iter, max, Some(reason_str.clone()), detail.clone());
+        emit_log(
+            &app,
+            "info",
+            "loop",
+            format!("Bucle terminado ({reason_str}) tras {iter} vueltas"),
+        );
+        Ok(LoopOutcome {
+            iterations: iter,
+            reason: reason_str,
+            detail,
+        })
     }
 
     pub async fn chat_stream(
