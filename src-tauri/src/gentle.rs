@@ -205,11 +205,19 @@ pub fn compile_gentle_prompt(stage: Option<&str>) -> String {
     if !cfg.project_description.trim().is_empty() {
         out.push_str(&format!(
             "\nDESCRIPCIÓN / CONTEXTO DEL PROYECTO:\n{}\n",
-            cfg.project_description.trim()
+            crate::tokens::project_description(&cfg.project_description, "")
         ));
     }
 
     out
+}
+
+/// Quita la descripción del proyecto del bloque Gentle (ya viene en el contexto del proyecto).
+pub fn strip_project_description(block: &str) -> String {
+    match block.find("\nDESCRIPCIÓN / CONTEXTO DEL PROYECTO:") {
+        Some(i) => block[..i].to_string(),
+        None => block.to_string(),
+    }
 }
 
 #[cfg(test)]

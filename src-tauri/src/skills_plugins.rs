@@ -236,20 +236,13 @@ pub fn remove_skill(name: &str) -> Result<Vec<InstalledSkill>, String> {
     Ok(list_skills())
 }
 
-pub fn active_skills_prompt() -> String {
-    let active: Vec<InstalledSkill> = list_skills()
+pub fn active_skills_prompt(query: &str) -> String {
+    let active: Vec<(String, String, String)> = list_skills()
         .into_iter()
         .filter(|s| s.enabled && !s.content.trim().is_empty())
+        .map(|s| (s.name, s.source_repo, s.content))
         .collect();
-    if active.is_empty() {
-        return String::new();
-    }
-    let mut out = String::from("SKILLS ACTIVAS DEL USUARIO:\n");
-    for s in active {
-        let excerpt: String = s.content.chars().take(2400).collect();
-        out.push_str(&format!("\n### Skill: {} ({})\n{}\n", s.name, s.source_repo, excerpt));
-    }
-    out
+    crate::tokens::skills_block("SKILLS ACTIVAS DEL USUARIO", &active, query)
 }
 
 fn default_plugins() -> Vec<PluginEntry> {

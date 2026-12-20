@@ -187,9 +187,9 @@ pub fn delete_project_skill(
     Ok(get_project_config(project_path))
 }
 
-pub fn project_skills_and_context_prompt(project_root: Option<&str>) -> (String, Option<bool>) {
+pub fn project_skills_and_context_prompt(project_root: Option<&str>, query: &str) -> (String, Option<bool>) {
     let Some(root) = project_root.filter(|s| !s.trim().is_empty()) else {
-        return (crate::skills_plugins::active_skills_prompt(), None);
+        return (crate::skills_plugins::active_skills_prompt(query), None);
     };
 
     let payload = get_project_config(root);
@@ -199,7 +199,7 @@ pub fn project_skills_and_context_prompt(project_root: Option<&str>) -> (String,
         out.push_str(&format!(
             "DESCRIPCIÓN DEL PROYECTO ACTIVO ({}):\n{}\n",
             root,
-            payload.config.description.trim()
+            crate::tokens::project_description(&payload.config.description, "")
         ));
     }
 
@@ -230,11 +230,11 @@ pub fn project_skills_and_context_prompt(project_root: Option<&str>) -> (String,
         if !out.is_empty() {
             out.push('\n');
         }
-        out.push_str("SKILLS ACTIVAS DEL PROYECTO:\n");
-        for s in active_skills {
-            let excerpt: String = s.content.chars().take(2400).collect();
-            out.push_str(&format!("\n### Skill: {} ({})\n{}\n", s.name, s.source_repo, excerpt));
-        }
+        let list: Vec<(String, String, String)> = active_skills
+            .into_iter()
+            .map(|s| (s.name, s.source_repo, s.content))
+            .collect();
+        out.push_str(&crate::tokens::skills_block("SKILLS ACTIVAS DEL PROYECTO", &list, query));
     }
 
     (out, payload.config.gentle_enabled)
@@ -292,7 +292,7 @@ mod tests {
         cfg.description = "Proyecto de prueba".to_string();
         save_project_config(cfg).unwrap();
 
-        let (prompt, gentle_ov) = project_skills_and_context_prompt(Some(&path_str));
+        let (prompt, gentle_ov) = project_skills_and_context_prompt(Some(&path_str), "usa lua-rules");
         assert!(prompt.contains("Proyecto de prueba"));
         assert!(prompt.contains("Skill: lua-rules"));
         assert!(prompt.contains("Usa local variables."));

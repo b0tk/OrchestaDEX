@@ -27,14 +27,20 @@ fn compose_system_prompt(
     system_context: &str,
     stage: Option<&str>,
     project_root: Option<&str>,
+    query: &str,
 ) -> String {
     let mut parts = Vec::new();
     if !system_context.trim().is_empty() {
         parts.push(system_context.trim().to_string());
     }
-    let (skills_block, gentle_override) = project_skills_and_context_prompt(project_root);
+    let (skills_block, gentle_override) = project_skills_and_context_prompt(project_root, query);
     if gentle_override.unwrap_or(true) {
         let gentle_block = compile_gentle_prompt(stage);
+        let gentle_block = if skills_block.contains("DESCRIPCIÓN DEL PROYECTO ACTIVO") {
+            crate::gentle::strip_project_description(&gentle_block)
+        } else {
+            gentle_block
+        };
         if !gentle_block.is_empty() {
             parts.push(gentle_block);
         }
@@ -571,6 +577,7 @@ impl AiManager {
         max_iters: u32,
     ) -> Result<LoopOutcome, String> {
         let max = loop_ctrl::clamp_iters(max_iters);
+        crate::discord::set_state("Trabajando en bucle");
         let stop = Arc::new(AtomicBool::new(false));
         {
             let mut guard = self.loop_flags.lock().unwrap_or_else(|e| e.into_inner());
@@ -639,6 +646,7 @@ impl AiManager {
             }
         };
 
+        crate::discord::set_state("Claude · ChatGPT · Gemini");
         let reason_str = reason.as_str().to_string();
         emit_loop_event(&app, &run_id, iter, max, Some(reason_str.clone()), detail.clone());
         emit_log(
@@ -683,7 +691,7 @@ impl AiManager {
         let full_system = with_profile(with_access_mode(if lite {
             compose_lite_system_prompt(&system_context)
         } else {
-            compose_system_prompt(&system_context, Some("chat"), project_root.as_deref())
+            compose_system_prompt(&system_context, Some("chat"), project_root.as_deref(), &last_user_text(&messages))
         }));
 
         emit_log(
@@ -782,7 +790,7 @@ impl AiManager {
             images: images.clone(),
         }];
 
-        let plan_sys = compose_system_prompt(&base_sys, Some("planner"), project_root.as_deref());
+        let plan_sys = compose_system_prompt(&base_sys, Some("planner"), project_root.as_deref(), &prompt);
         let plan_res = tokio::select! {
             _ = &mut rx => Err("Orquestación cancelada.".to_string()),
             r = run_with_fallback(&app, &run_id, "planner", &planner, &fallbacks, &plan_msgs, &plan_sys) => r.map(|(t, _)| t),
@@ -820,7 +828,7 @@ impl AiManager {
             images,
         }];
 
-        let exec_sys = compose_system_prompt(&base_sys, Some("executor"), project_root.as_deref());
+        let exec_sys = compose_system_prompt(&base_sys, Some("executor"), project_root.as_deref(), &prompt);
         let exec_res = tokio::select! {
             _ = &mut rx => Err("Orquestación cancelada.".to_string()),
             r = run_with_fallback(&app, &run_id, "executor", &executor, &fallbacks, &exec_msgs, &exec_sys) => r.map(|(t, _)| t),
@@ -867,7 +875,7 @@ impl AiManager {
             }];
 
             let rev_sys =
-                compose_system_prompt(&base_sys, Some("reviewer"), project_root.as_deref());
+                compose_system_prompt(&base_sys, Some("reviewer"), project_root.as_deref(), &prompt);
             let rev_res = tokio::select! {
                 _ = &mut rx => Err("Orquestación cancelada.".to_string()),
                 r = run_with_fallback(&app, &run_id, "reviewer", &rev, &fallbacks, &rev_msgs, &rev_sys) => r.map(|(t, _)| t),
@@ -935,6 +943,8 @@ async fn run_provider_stream(
     messages: &[ChatMessage],
     system_prompt: &str,
 ) -> Result<String, String> {
+    let trimmed_msgs = trim_messages(messages);
+    let messages = trimmed_msgs.as_slice();
     match target.provider.as_str() {
         "claude_cli" => {
             stream_claude_cli(app, run_id, stage, &target.model, messages, system_prompt).await
@@ -1005,6 +1015,29 @@ async fn run_provider_stream(
         }
         other => Err(format!("Proveedor de IA no soportado: {other}")),
     }
+}
+
+/// Texto del último mensaje de la persona (sirve para elegir qué skills adjuntar).
+fn last_user_text(messages: &[ChatMessage]) -> String {
+    messages
+        .iter()
+        .rev()
+        .find(|m| m.role == "user")
+        .map(|m| m.content.clone())
+        .unwrap_or_default()
+}
+
+/// Ventana de historial por presupuesto (ahorro nativo de tokens).
+fn trim_messages(messages: &[ChatMessage]) -> Vec<ChatMessage> {
+    crate::tokens::trim_history(
+        messages,
+        |m| m.content.chars().count(),
+        |m, max| ChatMessage {
+            role: m.role.clone(),
+            content: crate::tokens::shrink_text(&m.content, max),
+            images: m.images.clone(),
+        },
+    )
 }
 
 fn build_cli_prompt(messages: &[ChatMessage], system_prompt: &str) -> String {
