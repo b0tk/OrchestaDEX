@@ -39,6 +39,9 @@ pub struct AppPrefs {
     /// El usuario aceptó el aviso de riesgo del bucle (escritura autónoma).
     #[serde(default)]
     pub loop_confirmed: bool,
+    /// Discord Rich Presence desactivado por la persona (por defecto está activo).
+    #[serde(default)]
+    pub discord_off: bool,
 }
 
 fn default_loop_iters() -> u32 {
@@ -187,6 +190,7 @@ mod tests {
             language: "en".into(),
             loop_max_iters: 7,
             loop_confirmed: true,
+            discord_off: false,
         };
         save_to(&path, &prefs).unwrap();
         assert_eq!(load_from(&path), prefs);

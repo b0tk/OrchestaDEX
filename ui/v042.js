@@ -138,6 +138,10 @@ async function openSettingsModal() {
           <span><strong>Mantener el equipo despierto</strong><br /><span class="muted-xs">${awakeNote}</span></span>
         </label>
         <div id="set-awake-state" class="muted-xs"></div>
+        <label class="settings-switch">
+          <input id="set-discord" type="checkbox" ${p.discord_presence ? "checked" : ""} />
+          <span><strong>Discord Rich Presence</strong><br /><span class="muted-xs">Muestra en Discord que usas OrchestaDex. Solo texto genérico: nunca proyectos, rutas ni chats. Se omite si Discord no está abierto.</span></span>
+        </label>
       </section>
 
       <section class="settings-sec">
@@ -180,6 +184,16 @@ async function openSettingsModal() {
       paintAwake(view);
     } catch (err) {
       awakeBox.checked = !awakeBox.checked;
+      showToast(String(err), true);
+    }
+  });
+
+  const discordBox = document.getElementById("set-discord");
+  discordBox?.addEventListener("change", async () => {
+    try {
+      v042.prefs = await invoke("set_discord_presence", { enabled: discordBox.checked });
+    } catch (err) {
+      discordBox.checked = !discordBox.checked;
       showToast(String(err), true);
     }
   });
