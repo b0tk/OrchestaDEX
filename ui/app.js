@@ -1727,8 +1727,6 @@ function renderLeftSidebar() {
     });
   } else if (state.sideTab === "xtool") {
     renderXtoolSide(body);
-  } else if (state.sideTab === "devices") {
-    renderDevicesSide(body);
   } else if (state.sideTab === "accounts") {
     const cl = state.auth?.claude;
     const cg = state.auth?.chatgpt;
@@ -2733,7 +2731,6 @@ function openCommandPalette(initialPrefix = "") {
     { label: "> Configurar Proyecto (Skills y Orquestador)", run: () => openProjectConfigModal() },
     { label: "> Migrar / Exportar Claude o Antigravity", run: () => setSidebarTab("migrate") },
     { label: "> Iniciar sesión (Navegador)", run: () => setSidebarTab("accounts") },
-    { label: "> Equipos enlazados y teléfono", run: () => setSidebarTab("devices") },
     { label: "> Apps para iPhone (xtool)", run: () => setSidebarTab("xtool") },
     { label: "> Ajustes (mantener despierto, perfil, conexiones)", run: () => openSettingsModal() },
     { label: "> Cambiar modo Turbo / Cauteloso", run: () => setAccessMode(v040.mode === "turbo" ? "cauteloso" : "turbo") },

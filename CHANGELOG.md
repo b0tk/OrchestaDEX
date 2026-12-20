@@ -4,6 +4,16 @@ Todos los cambios relevantes de OrchestaDex. El formato sigue [Keep a Changelog]
 
 Las notas detalladas y los instaladores de cada versión están en [Releases](https://github.com/b0tk/OrchestaDEX/releases).
 
+## [0.5.2] - 2026-12-19
+### Añadido
+- **Ahorro nativo de tokens** (sin instalar skills ni plugins): las skills activas ya no se inyectan completas (hasta 2400 caracteres cada una). Se envía un índice de una línea por skill y el detalle solo de las que la consulta menciona, con tope por skill (1200) y total (3600). La descripción del proyecto se limita a 900 caracteres y ya no se duplica entre Gentle y el contexto del proyecto. El historial se recorta por presupuesto (~24 000 caracteres): se conserva completo el último intercambio, se acortan los mensajes viejos y se descartan los más antiguos. Aplica a todos los proveedores (CLI y API).
+- **Discord Rich Presence** conectado: texto genérico («Orquestador multi-IA», «Trabajando en bucle» durante un bucle), nunca proyectos ni chats. Interruptor en Ajustes. El hilo duerme en un canal (sin sondeo constante). Se omite si Discord no está abierto.
+### Quitado
+- **Equipos enlazados / teléfono / registro de dispositivos** en el escritorio (panel, comandos, servidor y descubrimiento de red). La CLI de Linux no cambia. El modo Turbo/Cauteloso y xtool se conservan.
+### Notas
+- Discord necesita un Application ID de discord.com/developers: hasta que se fije en `src-tauri/src/discord.rs` (o en `ORCHESTADEX_DISCORD_APP_ID`) la presencia no se conecta.
+- Memoria: la app ya no abre el servidor de enlace ni el descubrimiento de red. El objetivo de 20 MB no se midió ni se alcanzó (WebView + CodeMirror + terminal lo impiden); falta una línea base medida.
+
 ## [0.5.1] - 2026-12-19
 ### Añadido
 - **Bucles de IA** (botón *↻ Bucle* en el composer, solo en IA directa con carpeta de proyecto abierta). La IA repite la tarea y, en cada vuelta, recibe el objetivo y la salida de la vuelta anterior. Se detiene al escribir `LOOP_DONE` en una línea propia, al llegar al máximo de vueltas (1 a 20, por defecto 5), si la salida no cambia entre dos vueltas, si se agota el presupuesto de tokens o si pulsas Detener. Funciona con Claude, Gemini y Codex (CLI o API), con los mismos fallbacks y modo de acceso que la IA directa.

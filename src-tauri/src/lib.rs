@@ -1,12 +1,13 @@
+mod access;
 mod ai;
 mod attachments;
 mod auth;
 mod connectors;
 mod conversations;
+mod discord;
 mod discovery;
 mod gentle;
 mod keepawake;
-mod link;
 mod logs;
 mod migration;
 mod node_runtime;
@@ -16,6 +17,7 @@ mod project_config;
 mod skills_plugins;
 mod ssh;
 mod terminal;
+mod tokens;
 mod updater;
 mod usage;
 mod workspace;
@@ -49,6 +51,7 @@ struct PrefsView {
     language: String,
     loop_max_iters: u32,
     loop_confirmed: bool,
+    discord_presence: bool,
 }
 
 fn prefs_view(state: &AppState, p: prefs::AppPrefs) -> PrefsView {
@@ -60,6 +63,7 @@ fn prefs_view(state: &AppState, p: prefs::AppPrefs) -> PrefsView {
         language: p.language,
         loop_max_iters: p.loop_max_iters,
         loop_confirmed: p.loop_confirmed,
+        discord_presence: !p.discord_off,
     }
 }
 
@@ -111,6 +115,20 @@ fn set_keep_awake(state: State<'_, AppState>, enabled: bool) -> Result<PrefsView
     let mut p = prefs::load();
     p.keep_awake = enabled;
     let saved = prefs::save(&p)?;
+    Ok(prefs_view(&state, saved))
+}
+
+/// Activa o desactiva Discord Rich Presence y persiste la preferencia.
+#[tauri::command]
+fn set_discord_presence(state: State<'_, AppState>, enabled: bool) -> Result<PrefsView, String> {
+    let mut p = prefs::load();
+    p.discord_off = !enabled;
+    let saved = prefs::save(&p)?;
+    if enabled {
+        discord::start(true);
+    } else {
+        discord::stop();
+    }
     Ok(prefs_view(&state, saved))
 }
 
@@ -869,7 +887,7 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 platform::configure_main_window(&window);
             }
-            link::init(app.handle());
+            discord::start(!prefs::load().discord_off);
             // Restaura «mantener despierto» si el usuario lo dejó activado.
             if prefs::load().keep_awake {
                 if let Some(state) = app.try_state::<AppState>() {
@@ -885,6 +903,7 @@ pub fn run() {
             get_default_shell_name,
             get_prefs,
             set_keep_awake,
+            set_discord_presence,
             set_window_theme,
             set_language,
             save_profile,
@@ -978,21 +997,11 @@ pub fn run() {
             win_toggle_maximize,
             win_is_maximized,
             win_close,
-            link::access_mode_get,
-            link::access_mode_set,
-            link::link_status,
-            link::link_start,
-            link::link_stop,
-            link::link_new_code,
-            link::link_pair,
-            link::link_unpair,
-            link::link_call,
-            link::link_set_profile,
-            link::link_registry_sync,
-            link::link_import_conversation,
-            link::xtool_status,
-            link::xtool_install,
-            link::xtool_command,
+            access::access_mode_get,
+            access::access_mode_set,
+            access::xtool_status,
+            access::xtool_install,
+            access::xtool_command,
         ])
         .build(tauri::generate_context!())
         .expect("error building OrchestaDex");
@@ -1007,6 +1016,9 @@ pub fn run() {
             if let Some(state) = app_handle.try_state::<AppState>() {
                 state.pty.kill_all();
             }
+        }
+        if let RunEvent::Exit = event {
+            discord::stop();
         }
         // Libera el bloqueo de reposo al salir (caffeinate -w es la red de seguridad si se cierra de golpe).
         if let RunEvent::Exit = event {
