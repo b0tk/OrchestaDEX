@@ -4,6 +4,17 @@ Todos los cambios relevantes de OrchestaDex. El formato sigue [Keep a Changelog]
 
 Las notas detalladas y los instaladores de cada versión están en [Releases](https://github.com/b0tk/OrchestaDEX/releases).
 
+## [0.5.1] - 2026-12-19
+### Añadido
+- **Bucles de IA** (botón *↻ Bucle* en el composer, solo en IA directa con carpeta de proyecto abierta). La IA repite la tarea y, en cada vuelta, recibe el objetivo y la salida de la vuelta anterior. Se detiene al escribir `LOOP_DONE` en una línea propia, al llegar al máximo de vueltas (1 a 20, por defecto 5), si la salida no cambia entre dos vueltas, si se agota el presupuesto de tokens o si pulsas Detener. Funciona con Claude, Gemini y Codex (CLI o API), con los mismos fallbacks y modo de acceso que la IA directa.
+- Aviso de riesgo la primera vez que activas el bucle: puede escribir archivos sin confirmación por vuelta si el modo de acceso lo permite.
+- Evento `ai://loop` y contador «Vuelta N/M» en la barra de estado del chat.
+### Cambiado
+- **Windows:** el instalador incluye el runtime de WebView2 (`offlineInstaller`), así que ya no descarga nada durante la instalación. WebView2 sigue siendo el motor de la interfaz; la app usa Rust para la lógica.
+### Notas
+- Pendiente para una versión posterior: presencia en Discord (Rich Presence) y reducción de memoria. El código de Discord existe pero no está conectado en esta versión.
+- Pruebas: 11 tests nuevos de la política de parada (`odx-core`) y prueba de compatibilidad de preferencias (`src-tauri`). La prueba end-to-end con una IA real no se ha ejecutado todavía.
+
 ## [0.5.0] - 2026-12-18 (rama `Beta5`, pendiente de publicar)
 ### Cambiado
 - **Actualización de interfaz:** paleta desaturada (el acento neón `#00ffbb` pasa a un verde-grisáceo `#5fb8a0`), brillos y sombras reducidos, saludo y campo de mensaje centrados cuando el chat está vacío, y la barra de herramientas de la izquierda pasa a una cuadrícula de 3 columnas.
