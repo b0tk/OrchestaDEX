@@ -6,6 +6,7 @@
 
 const I18N_DICT = {
   es: {
+    "greet.morning": "Buenos días", "greet.afternoon": "Buenas tardes", "greet.evening": "Buenas noches",
     "loop.toggle": "↻ Bucle",
     "loop.tip": "Bucle de IA: repite la tarea hasta que la IA escriba LOOP_DONE o se llegue al tope de vueltas",
     "loop.itersTip": "Vueltas máximas del bucle (1 a 20)",
@@ -67,6 +68,7 @@ const I18N_DICT = {
     "set.language.auto": "Automático (sistema)",
   },
   en: {
+    "greet.morning": "Good morning", "greet.afternoon": "Good afternoon", "greet.evening": "Good evening",
     "loop.toggle": "↻ Loop",
     "loop.tip": "AI loop: repeats the task until the AI writes LOOP_DONE or the iteration cap is reached",
     "loop.itersTip": "Maximum loop iterations (1 to 20)",
@@ -128,6 +130,7 @@ const I18N_DICT = {
     "set.language.auto": "Automatic (system)",
   },
   pt: {
+    "greet.morning": "Bom dia", "greet.afternoon": "Boa tarde", "greet.evening": "Boa noite",
     "loop.toggle": "↻ Loop",
     "loop.tip": "Loop de IA: repete a tarefa até a IA escrever LOOP_DONE ou atingir o limite de voltas",
     "loop.itersTip": "Voltas máximas do loop (1 a 20)",

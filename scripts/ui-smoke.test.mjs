@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 mkdirSync(path.join(root, "scripts/.shots"), { recursive: true });
 const base = path.join(os.homedir(), "Library/Caches/ms-playwright");
-const exe = readdirSync(base).filter((d) => d.startsWith("chromium_headless_shell")).sort().reverse()
+const exe = process.env.CHROME_PATH || readdirSync(base).filter((d) => d.startsWith("chromium_headless_shell")).sort().reverse()
   .flatMap((d) => readdirSync(path.join(base, d)).map((s) => path.join(base, d, s, "chrome-headless-shell"))).find(existsSync);
 
 const MOCK = () => {

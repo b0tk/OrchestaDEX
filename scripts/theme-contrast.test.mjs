@@ -11,6 +11,7 @@ const shots = path.join(root, "scripts", ".shots");
 mkdirSync(shots, { recursive: true });
 
 function findChrome() {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
   const base = path.join(os.homedir(), "Library/Caches/ms-playwright");
   if (!existsSync(base)) return undefined;
   const dirs = readdirSync(base).filter((d) => d.startsWith("chromium_headless_shell")).sort().reverse();

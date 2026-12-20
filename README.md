@@ -53,6 +53,10 @@
 
 ---
 
+## Novedades de 0.6.0
+
+- **Nueva imagen más limpia y sobria**, al estilo de la app de escritorio de Claude y con la paleta de OrchestaDex: barra lateral a toda la altura con navegación por iconos, menú de usuario al pie (Ajustes, Cuentas, actualizaciones), saludo con tu nombre en la pantalla de inicio y un campo de mensaje más amplio. Detalles en el [CHANGELOG](./CHANGELOG.md).
+
 ## Novedades de la línea 0.4 (0.4.2)
 
 - **Ajustes:** botón *Ajustes* en la cabecera.
