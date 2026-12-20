@@ -144,6 +144,7 @@
             <ul class="clean-list">
               <li><strong>macOS:</strong> los builds usan firma ad-hoc. La primera vez haz <strong>clic derecho → Abrir</strong> para autorizarlo en Gatekeeper.</li>
               <li><strong>Windows:</strong> si SmartScreen avisa, pulsa <em>Más información → Ejecutar de todas formas</em>. Las credenciales se cifran con DPAPI por usuario.</li>
+              <li><strong>Windows (WebView2):</strong> la interfaz se dibuja con el motor WebView2 de Microsoft; Rust sigue siendo el backend. El instalador incluye ese runtime, así que no necesitas instalarlo a mano ni tener internet durante la instalación. El instalador pesa más por esta razón.</li>
               <li><strong>Linux:</strong> para la AppImage, dale permisos con <code>chmod +x OrchestaDex_*.AppImage</code>.</li>
             </ul>
           </div>
