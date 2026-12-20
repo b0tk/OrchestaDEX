@@ -1,0 +1,931 @@
+/* OrchestaDex 0.6.0 — interfaz sobria al estilo de la app de escritorio de Claude,
+   con la paleta de OrchestaDex. Se carga después de styles.css y lo sobrescribe.
+   La estructura (barra lateral a toda la altura, menú de usuario) la monta v060.js. */
+
+:root {
+  --odx-side: #111216;
+  --odx-main: #17191e;
+  --odx-raised: #1e2026;
+  --odx-bubble: #0f1013;
+  --odx-line: rgba(255, 255, 255, 0.07);
+  --odx-line-strong: rgba(255, 255, 255, 0.12);
+  --odx-row-hover: rgba(255, 255, 255, 0.045);
+  --odx-row-active: rgba(255, 255, 255, 0.075);
+  --odx-faint: rgba(228, 230, 234, 0.55);
+  --odx-serif: ui-serif, "New York", "Iowan Old Style", Charter, Georgia, "Times New Roman", serif;
+  --odx-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 6px 24px rgba(0, 0, 0, 0.22);
+}
+
+:root[data-theme="light"] {
+  --odx-side: #f3f1ec;
+  --odx-main: #faf9f6;
+  --odx-raised: #ffffff;
+  --odx-bubble: #ebe8e0;
+  --odx-line: rgba(32, 36, 42, 0.08);
+  --odx-line-strong: rgba(32, 36, 42, 0.14);
+  --odx-row-hover: rgba(32, 36, 42, 0.045);
+  --odx-row-active: rgba(32, 36, 42, 0.075);
+  --odx-faint: rgba(32, 36, 42, 0.68);
+  --odx-shadow: 0 1px 2px rgba(60, 48, 30, 0.06), 0 6px 24px rgba(60, 48, 30, 0.06);
+}
+
+/* ───────── Estructura ───────── */
+.app.odx60 {
+  flex-direction: row;
+  background: var(--odx-side);
+}
+
+.odx60-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--odx-main);
+}
+
+.app.odx60 .ag-shell {
+  padding: 0;
+}
+
+.app.odx60 .splitter[data-split="left"] {
+  width: 1px;
+  margin: 0;
+  background: var(--odx-line);
+  position: relative;
+  cursor: col-resize;
+}
+
+.app.odx60 .splitter[data-split="left"]::after {
+  content: "";
+  position: absolute;
+  inset: 0 -3px;
+}
+
+.app.odx60 .splitter[data-split="left"]:hover {
+  background: var(--odx-line-strong);
+}
+
+/* ───────── Cabecera (solo sobre el área principal) ───────── */
+.app.odx60 .header {
+  height: 48px;
+  min-height: 48px;
+  padding: 0 10px 0 8px;
+  background: transparent;
+  border: 0;
+}
+
+.app.odx60 .header .brand-logo,
+.app.odx60 .header #header-title,
+.app.odx60 .header .header-sep {
+  display: none;
+}
+
+/* Con la barra lateral visible, los semáforos quedan sobre ella. */
+.app.odx60 .header .traffic-spacer {
+  display: none;
+}
+
+.app.odx60:has(#panel-left.hidden) .header .traffic-spacer {
+  display: block;
+}
+
+.app.odx60:not(:has(#panel-left.hidden)) #btn-toggle-left {
+  display: none;
+}
+
+.app.odx60 .icon-btn {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--nv-muted);
+}
+
+.app.odx60 .icon-btn:hover {
+  background: var(--odx-row-hover);
+  color: var(--nv-text);
+}
+
+.app.odx60 .icon-btn[aria-pressed="true"] {
+  background: var(--odx-row-active);
+  color: var(--nv-text);
+  border: 0;
+}
+
+.app.odx60 .panel-toggles {
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+/* Proyecto activo: texto plano, como el título del chat en Claude. */
+.app.odx60 #workspace-pill {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--nv-text);
+  font: 500 13px/1 var(--font);
+}
+
+.app.odx60 #workspace-pill:hover {
+  background: var(--odx-row-hover);
+}
+
+.app.odx60 #workspace-pill::after {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-left: 6px;
+  vertical-align: -1px;
+  background: currentColor;
+  opacity: 0.55;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* ───────── Barra lateral ───────── */
+.app.odx60 .panel-left {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  min-width: 200px;
+}
+
+.odx60-side-top {
+  height: 48px;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 0;
+}
+
+.odx60-traffic {
+  width: 76px;
+  height: 100%;
+  flex-shrink: 0;
+}
+
+.odx60-brand {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--nv-text);
+  font: 500 16px/1 var(--odx-serif);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.odx60-brand-logo {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+/* En Windows/Linux no hay semáforos: la marca empieza en el borde. */
+html:not([data-os="macos"]) .odx60-traffic {
+  width: 12px;
+}
+
+.app.odx60 .side-top-action {
+  padding: 4px 8px 2px;
+}
+
+.app.odx60 .side-new {
+  height: 34px;
+  padding: 0 8px;
+  gap: 10px;
+  border-radius: 8px;
+  color: var(--nv-text);
+  font: 500 13.5px/1 var(--font);
+}
+
+.app.odx60 .side-new:hover {
+  background: var(--odx-row-hover);
+}
+
+.app.odx60 .side-new-ico {
+  width: 22px;
+  height: 22px;
+  background: var(--nv-primary);
+  box-shadow: none;
+}
+
+.app.odx60 .side-new-ico .ico {
+  color: var(--nv-on-primary);
+  width: 14px;
+  height: 14px;
+}
+
+/* Navegación vertical (antes una cuadrícula al pie). */
+.app.odx60 .side-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px 8px 8px;
+  border: 0;
+  background: transparent;
+}
+
+.app.odx60 .dock-btn {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 8px 0 11px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--nv-text);
+  font: 400 13.5px/1 var(--font);
+  text-align: left;
+  opacity: 0.86;
+}
+
+.app.odx60 .dock-btn:hover {
+  background: var(--odx-row-hover);
+  opacity: 1;
+}
+
+.app.odx60 .dock-btn.active {
+  background: var(--odx-row-active);
+  color: var(--nv-text);
+  opacity: 1;
+}
+
+.app.odx60 .dock-btn::before,
+.app.odx60 .odx60-menu-item::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  background: currentColor;
+  opacity: 0.8;
+  -webkit-mask: var(--odx-ico) center / contain no-repeat;
+  mask: var(--odx-ico) center / contain no-repeat;
+}
+
+.app.odx60 #left-body {
+  padding: 4px 8px 8px;
+  border-top: 0;
+}
+
+.app.odx60 .side-title-row {
+  padding: 0 8px;
+  margin-top: 14px;
+  min-height: 22px;
+}
+
+.app.odx60 .side-label,
+.app.odx60 .conv-group-label {
+  font: 500 12px/1.2 var(--font);
+  color: var(--odx-faint);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.app.odx60 .side-card {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 4px 8px;
+}
+
+.app.odx60 .panel-left .muted-xs {
+  color: var(--odx-faint);
+  font-size: 12px;
+}
+
+.app.odx60 .conv-row {
+  min-height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+}
+
+.app.odx60 .conv-row:hover {
+  background: var(--odx-row-hover);
+}
+
+.app.odx60 .conv-row.active {
+  background: var(--odx-row-active);
+  box-shadow: none;
+}
+
+.app.odx60 .conv-row.active::before {
+  display: none;
+}
+
+.app.odx60 .conv-main-btn {
+  padding: 0 8px;
+  color: var(--nv-text);
+  font-size: 13.5px;
+  font-weight: 400;
+  background: transparent;
+}
+
+.app.odx60 .conv-row.active .conv-main-btn {
+  color: var(--nv-text);
+}
+
+.app.odx60 .conv-meta {
+  display: none;
+}
+
+.app.odx60 .tree-item {
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.app.odx60 .tree-item:hover {
+  background: var(--odx-row-hover);
+}
+
+.app.odx60 .side-search {
+  border: 0;
+  border-radius: 8px;
+  background: var(--odx-row-hover);
+}
+
+.app.odx60 .recent-panel {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+/* Pie: avatar + menú de usuario (Ajustes, Cuentas, versión). */
+.odx60-user {
+  position: relative;
+  padding: 8px;
+  border-top: 1px solid var(--odx-line);
+}
+
+.odx60-user-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--nv-text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.odx60-user-btn:hover,
+.odx60-user-btn[aria-expanded="true"] {
+  background: var(--odx-row-hover);
+}
+
+.odx60-avatar {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--nv-text);
+  color: var(--odx-side);
+  font: 600 13px/1 var(--font);
+}
+
+.odx60-user-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.odx60-user-name {
+  font: 500 13.5px/1.1 var(--font);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.odx60-user-sub {
+  font: 400 11.5px/1.1 var(--font);
+  color: var(--odx-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.odx60-chev {
+  color: var(--odx-faint);
+  flex-shrink: 0;
+}
+
+.odx60-menu {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: calc(100% - 2px);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px;
+  border: 1px solid var(--odx-line-strong);
+  border-radius: 12px;
+  background: var(--odx-raised);
+  box-shadow: 0 10px 34px rgba(var(--nv-shadow), 0.35);
+}
+
+.app.odx60 .odx60-menu .odx60-menu-item {
+  width: 100%;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--nv-text);
+  font: 400 13px/1 var(--font);
+  text-align: left;
+  justify-content: flex-start;
+  box-shadow: none;
+}
+
+.app.odx60 .odx60-menu .odx60-menu-item:hover {
+  background: var(--odx-row-hover);
+}
+
+.app.odx60 .odx60-menu .odx60-menu-item.chip--update {
+  color: var(--nv-primary);
+}
+
+/* ───────── Conversación ───────── */
+.app.odx60 .chat-messages {
+  padding: 20px 24px 8px;
+  gap: 22px;
+}
+
+.app.odx60 .turn--user,
+.app.odx60 .turn--ai {
+  max-width: 768px;
+}
+
+.app.odx60 .user-bubble {
+  max-width: 85%;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--odx-bubble);
+  color: var(--nv-text);
+  font: 400 14.5px/1.55 var(--font);
+}
+
+/* Respuesta sin cabecera ni avatar; texto con serifa como en Claude. */
+.app.odx60 .turn--ai > .ai-head .ai-avatar,
+.app.odx60 .turn--ai > .ai-head .ai-name {
+  display: none;
+}
+
+.app.odx60 .turn--ai > .ai-head:not(:has(.chip, .muted-xs)) {
+  display: none;
+}
+
+.app.odx60 .ai-prose {
+  padding-left: 0;
+  font: 400 16px/1.7 var(--odx-serif);
+  color: var(--nv-text);
+}
+
+.app.odx60 .ai-prose code:not(.md-code code),
+.app.odx60 .ai-prose .md-inline-code {
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+.app.odx60 .ai-prose .md-h2,
+.app.odx60 .ai-prose .md-h3 {
+  font-family: var(--odx-serif);
+  font-weight: 600;
+}
+
+.app.odx60 .md-code-wrap {
+  border: 1px solid var(--odx-line);
+  border-radius: 10px;
+  background: var(--odx-bubble);
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.app.odx60 .md-code-head {
+  background: transparent;
+  border-bottom: 1px solid var(--odx-line);
+  color: var(--odx-faint);
+  font-family: var(--font);
+}
+
+.app.odx60 .md-code-wrap .md-code {
+  background: transparent;
+  border: 0;
+  font-size: 12.5px;
+}
+
+.app.odx60 .ai-foot {
+  padding-left: 0;
+}
+
+.app.odx60 .ai-foot .btn-xs,
+.app.odx60 .md-code-head .btn-xs {
+  border: 0;
+  background: transparent;
+  color: var(--odx-faint);
+}
+
+.app.odx60 .ai-foot .btn-xs:hover,
+.app.odx60 .md-code-head .btn-xs:hover {
+  background: var(--odx-row-hover);
+  color: var(--nv-text);
+}
+
+.app.odx60 .ag-steps-pill,
+.app.odx60 .chip--muted {
+  border: 0;
+  background: var(--odx-row-hover);
+}
+
+/* ───────── Pantalla de inicio ───────── */
+.app.odx60 .ag-main:has(.ag-hero) .chat-messages,
+.app.odx60 .ag-main:has(.ag-hero) .ag-hero {
+  display: contents;
+}
+
+.app.odx60 .odx60-greet {
+  order: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 0 auto 26px;
+  padding: 0 24px;
+}
+
+.app.odx60 .ag-main:has(.ag-hero) .composer-wrap {
+  order: 2;
+  width: 100%;
+}
+
+.app.odx60 .ag-starter-grid {
+  order: 3;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 6px auto 0;
+  padding: 0 24px;
+  max-width: 760px;
+}
+
+.app.odx60 .hero-logo {
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.app.odx60 .hero-title {
+  margin: 0;
+  font: 300 38px/1.15 var(--odx-serif);
+  color: var(--nv-text);
+  letter-spacing: -0.015em;
+}
+
+.app.odx60 .ag-starter {
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--odx-line-strong);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--nv-muted);
+  font: 400 13px/1 var(--font);
+}
+
+.app.odx60 .ag-starter:hover {
+  background: var(--odx-row-hover);
+  border-color: var(--odx-line-strong);
+  color: var(--nv-text);
+}
+
+/* ───────── Campo de mensaje ───────── */
+.app.odx60 .composer-wrap {
+  padding: 6px 24px 18px;
+}
+
+.app.odx60 .composer-pill {
+  max-width: 768px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "orch orch"
+    "chips chips"
+    "input input"
+    "plus bar";
+  align-items: center;
+  column-gap: 6px;
+  row-gap: 6px;
+  padding: 14px 12px 10px 14px;
+  border: 1px solid var(--odx-line-strong);
+  border-radius: 20px;
+  background: var(--odx-raised);
+  box-shadow: var(--odx-shadow);
+  backdrop-filter: none;
+}
+
+.app.odx60 .composer-pill:focus-within {
+  border-color: var(--odx-line-strong);
+  box-shadow: var(--odx-shadow), 0 0 0 1px var(--odx-line);
+}
+
+.app.odx60 #orch-bar { grid-area: orch; }
+.app.odx60 .attach-row { display: contents; }
+.app.odx60 #attach-chips { grid-area: chips; }
+.app.odx60 #attach-chips:empty { display: none; }
+.app.odx60 .composer-textarea { grid-area: input; }
+.app.odx60 .composer-bar { grid-area: bar; min-width: 0; }
+
+.app.odx60 .composer-textarea {
+  min-height: 44px;
+  padding: 2px 4px;
+  font: 400 15px/1.5 var(--font);
+  color: var(--nv-text);
+  background: transparent;
+}
+
+.app.odx60 .attach-plus {
+  grid-area: plus;
+  align-self: end;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--odx-line-strong);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--nv-muted);
+}
+
+.app.odx60 .attach-plus:hover {
+  background: var(--odx-row-hover);
+  border-color: var(--odx-line-strong);
+  color: var(--nv-text);
+}
+
+.app.odx60 .composer-bar {
+  align-items: flex-end;
+}
+
+.app.odx60 .composer-pills {
+  gap: 2px;
+  min-width: 0;
+}
+
+.app.odx60 .composer-pills .model-select,
+.app.odx60 .composer-pills .btn-xs,
+.app.odx60 .composer-pills .chip,
+.app.odx60 .composer-pills .ctx-toggle {
+  height: 30px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background-color: transparent;
+  color: var(--nv-muted);
+  font: 400 12.5px/1 var(--font);
+  box-shadow: none;
+}
+
+.app.odx60 .composer-pills .model-select:hover,
+.app.odx60 .composer-pills .btn-xs:hover,
+.app.odx60 .composer-pills .chip:hover,
+.app.odx60 .composer-pills .ctx-toggle:hover {
+  background-color: var(--odx-row-hover);
+  color: var(--nv-text);
+}
+
+.app.odx60 .composer-pills .chip--loop-on,
+.app.odx60 .composer-pills .chip--turbo {
+  color: var(--nv-warn);
+}
+
+.app.odx60 .ctx-toggle input[type="checkbox"] {
+  accent-color: var(--nv-primary);
+}
+
+.app.odx60 .seg-group {
+  padding: 2px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--odx-row-hover);
+}
+
+.app.odx60 .seg-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--nv-muted);
+  font: 400 12.5px/1 var(--font);
+  box-shadow: none;
+}
+
+.app.odx60 .seg-btn.active,
+.app.odx60 .seg-btn#mode-chat.active {
+  background: var(--odx-main);
+  color: var(--nv-text);
+  box-shadow: 0 1px 2px rgba(var(--nv-shadow), 0.18);
+}
+
+/* Botón de enviar: cuadrado redondeado con el color principal. */
+.app.odx60 .send-circle-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--nv-primary);
+  color: var(--nv-on-primary);
+  box-shadow: none;
+}
+
+.app.odx60 .send-circle-btn:hover:not(:disabled) {
+  background: var(--nv-primary-hover);
+  transform: none;
+}
+
+.app.odx60 .send-circle-btn--stop {
+  background: var(--nv-text);
+  color: var(--odx-main);
+}
+
+.app.odx60 #chat-status-hint {
+  color: var(--odx-faint);
+}
+
+/* ───────── Panel derecho, modales y menús ───────── */
+.app.odx60 .panel-right {
+  border: 0;
+  border-left: 1px solid var(--odx-line);
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--odx-main);
+}
+
+.app.odx60 .splitter[data-split="right"] {
+  width: 4px;
+  margin: 0;
+  background: transparent;
+}
+
+.modal.glass,
+.palette.glass {
+  background: var(--odx-raised);
+  border: 1px solid var(--odx-line-strong);
+  border-radius: 14px;
+  box-shadow: 0 24px 70px rgba(var(--nv-shadow), 0.45);
+  backdrop-filter: none;
+}
+
+.modal-backdrop {
+  background: rgba(var(--nv-shadow), 0.45);
+  backdrop-filter: none;
+}
+
+.plus-menu {
+  background: var(--odx-raised);
+  border: 1px solid var(--odx-line-strong);
+  border-radius: 12px;
+  box-shadow: 0 10px 34px rgba(var(--nv-shadow), 0.35);
+}
+
+.toast {
+  border-radius: 10px;
+  box-shadow: var(--odx-shadow);
+}
+
+/* Barras de desplazamiento discretas. */
+.app.odx60 ::-webkit-scrollbar-thumb {
+  background: var(--odx-line-strong);
+  border-radius: 8px;
+}
+
+.app.odx60 ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Barra inferior del campo de mensaje en una sola fila cuando cabe. */
+.app.odx60 .composer-pills .model-select,
+.app.odx60 .composer-pills .btn-xs,
+.app.odx60 .composer-pills .chip,
+.app.odx60 .composer-pills .ctx-toggle {
+  padding: 0 6px;
+  font-size: 12px;
+}
+
+.app.odx60 .composer-pills .ctx-toggle {
+  gap: 5px;
+}
+
+.app.odx60 .composer-pills .ctx-toggle input[type="checkbox"] {
+  width: 12px;
+  height: 12px;
+  margin: 0;
+}
+
+.app.odx60 .seg-btn {
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.app.odx60 .composer-bar .row-gap {
+  flex-shrink: 0;
+}
+
+.app.odx60 .attach-plus {
+  align-self: start;
+  margin-top: 0;
+}
+
+.app.odx60 .md-inline-code {
+  padding: 1px 5px;
+  border: 1px solid var(--odx-line);
+  border-radius: 5px;
+  background: var(--odx-bubble);
+  color: var(--nv-text);
+}
+
+/* «Archivo» y «Proyecto» como interruptores de icono (el título explica cada uno). */
+.app.odx60 .composer-pills .ctx-toggle:has(#ctx-active-file),
+.app.odx60 .composer-pills .ctx-toggle:has(#ctx-tree) {
+  position: relative;
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+  color: var(--odx-faint);
+}
+
+.app.odx60 .composer-pills .ctx-toggle:has(#ctx-active-file) > *,
+.app.odx60 .composer-pills .ctx-toggle:has(#ctx-tree) > * {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.app.odx60 .composer-pills .ctx-toggle:has(#ctx-active-file)::before,
+.app.odx60 .composer-pills .ctx-toggle:has(#ctx-tree)::before {
+  content: "";
+  width: 15px;
+  height: 15px;
+  background: currentColor;
+  -webkit-mask: var(--odx-ico) center / contain no-repeat;
+  mask: var(--odx-ico) center / contain no-repeat;
+}
+
+.app.odx60 .composer-pills .ctx-toggle:has(#ctx-active-file) { --odx-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z%22/%3E%3Cpath d=%22M14 2v4a2 2 0 0 0 2 2h4%22/%3E%3C/svg%3E"); }
+.app.odx60 .composer-pills .ctx-toggle:has(#ctx-tree) { --odx-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z%22/%3E%3C/svg%3E"); }
+
+.app.odx60 .composer-pills .ctx-toggle:has(#ctx-active-file:checked),
+.app.odx60 .composer-pills .ctx-toggle:has(#ctx-tree:checked) {
+  color: var(--nv-primary);
+}
+
+.app.odx60 .composer-pills .ctx-toggle:has(input:focus-visible) {
+  outline: 2px solid var(--nv-primary);
+  outline-offset: 1px;
+}
+
+/* ───────── Iconos de navegación (Lucide, ISC/MIT) ───────── */
+.app.odx60 .dock-btn[data-side="home"] { --odx-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7.9 20A9 9 0 1 0 4 16.1L2 22Z'/%3E%3C/svg%3E"); }
+.app.odx60 .dock-btn[data-side="library"] { --odx-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m16 6 4 14'/%3E%3Cpath d='M12 6v14'/%3E%3Cpath d='M8 8v12'/%3E%3Cpath d='M4 4v16'/%3E%3C/svg%3E"); }
+.app.odx60 .dock-btn[data-side="gentle"] { --odx-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z'/%3E%3C/svg%3E"); }
+.app.odx60 .dock-btn[data-side="migrate"] { --odx-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m16 3 4 4-4 4'/%3E%3Cpath d='M20 7H4'/%3E%3Cpath d='m8 21-4-4 4-4'/%3E%3Cpath d='M4 17h16'/%3E%3C/svg%3E"); }
+.app.odx60 .dock-btn[data-side="git_ssh"] { --odx-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='6' x2='6' y1='3' y2='15'/%3E%3Ccircle cx='18' cy='6' r='3'/%3E%3Ccircle cx='6' cy='18' r='3'/%3E%3Cpath d='M18 9a9 9 0 0 1-9 9'/%3E%3C/svg%3E"); }
+.app.odx60 .dock-btn[data-side="skills"] { --odx-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7.5 4.27 9 5.15'/%3E%3Cpath d='M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z'/%3E%3Cpath d='m3.3 7 8.7 5 8.7-5'/%3E%3Cpath d='M12 22V12'/%3E%3C/svg%3E"); }
+.app.odx60 .dock-btn[data-side="xtool"] { --odx-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='14' height='20' x='5' y='2' rx='2' ry='2'/%3E%3Cpath d='M12 18h.01'/%3E%3C/svg%3E"); }
+.app.odx60 .dock-btn[data-side="accounts"] { --odx-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='9' cy='7' r='4'/%3E%3Cpath d='M22 21v-2a4 4 0 0 0-3-3.87'/%3E%3Cpath d='M16 3.13a4 4 0 0 1 0 7.75'/%3E%3C/svg%3E"); }
+.app.odx60 #btn-header-settings { --odx-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E"); }
+.app.odx60 #btn-header-accounts { --odx-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='12' cy='7' r='4'/%3E%3C/svg%3E"); }
+.app.odx60 #btn-check-update { --odx-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/%3E%3Cpolyline points='7 10 12 15 17 10'/%3E%3Cline x1='12' x2='12' y1='15' y2='3'/%3E%3C/svg%3E"); }
+
+/* En claro, el GIF del logo (fondo oscuro) desaparece con «lighten». */
+:root[data-theme="light"] .app.odx60 .hero-logo {
+  mix-blend-mode: normal;
+}

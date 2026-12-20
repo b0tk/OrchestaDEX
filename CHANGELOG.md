@@ -4,6 +4,21 @@ Todos los cambios relevantes de OrchestaDex. El formato sigue [Keep a Changelog]
 
 Las notas detalladas y los instaladores de cada versión están en [Releases](https://github.com/b0tk/OrchestaDEX/releases).
 
+## [0.6.0] - 2026-12-20
+### Cambiado
+- **Nueva imagen, más limpia y sobria**, inspirada en la app de escritorio de Claude para Mac y con la paleta actual de OrchestaDex (verde `#5fb8a0` solo para acciones).
+  - **Barra lateral a toda la altura** con fondo propio: marca arriba junto a los semáforos de macOS, *Nueva conversación* con círculo de color, navegación vertical con iconos (Chats, Biblioteca, Gentle, Migrar, Git/SSH, Skills, iPhone, Cuentas) y lista de chats en una sola línea.
+  - **Menú de usuario** al pie de la barra lateral (avatar con la inicial del perfil): agrupa *Ajustes*, *Cuentas* y *Buscar actualizaciones*. La cabecera queda solo con el proyecto activo y los iconos de paneles.
+  - **Pantalla de inicio** con saludo según la hora y tu nombre del perfil en tipografía con serifa, el campo de mensaje centrado y las sugerencias debajo.
+  - **Campo de mensaje** más amplio (768 px), esquinas de 20 px, botón **+** abajo a la izquierda y botón de enviar cuadrado. *Archivo* y *Proyecto* pasan a interruptores de icono para que todo quepa en una fila.
+  - **Conversación:** burbuja del usuario sin borde, respuesta de la IA sin cabecera ni avatar y con texto con serifa, bloques de código planos.
+  - Modales, menús y panel derecho con bordes finos y sin efecto vidrio.
+### Añadido
+- Saludos y textos del menú de usuario en español, inglés y portugués.
+### Notas
+- Solo cambia la interfaz (`ui/v060.css`, `ui/v060.js`): no hay cambios en el backend de Rust ni en los datos guardados.
+- Las pruebas de UI aceptan `CHROME_PATH` para usar un Chromium distinto al de Playwright en macOS.
+
 ## [0.5.2] - 2026-12-19
 ### Añadido
 - **Ahorro nativo de tokens** (sin instalar skills ni plugins): las skills activas ya no se inyectan completas (hasta 2400 caracteres cada una). Se envía un índice de una línea por skill y el detalle solo de las que la consulta menciona, con tope por skill (1200) y total (3600). La descripción del proyecto se limita a 900 caracteres y ya no se duplica entre Gentle y el contexto del proyecto. El historial se recorta por presupuesto (~24 000 caracteres): se conserva completo el último intercambio, se acortan los mensajes viejos y se descartan los más antiguos. Aplica a todos los proveedores (CLI y API).
