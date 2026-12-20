@@ -145,6 +145,8 @@
                     <option value="hybrid-local">Híbrido Local</option>
                   </select>
                   <select id="select-chat-model" class="model-select hidden" title="IA para responder directamente"></select>
+                  <button id="btn-loop-toggle" class="chip chip-btn chip--loop" type="button" aria-pressed="false" title="Bucle de IA: repite la tarea hasta que la IA escriba LOOP_DONE o se llegue al tope de vueltas" data-i18n-title="loop.tip" data-i18n="loop.toggle">↻ Bucle</button>
+                  <input id="loop-iters" class="loop-iters hidden" type="number" min="1" max="20" value="5" title="Vueltas máximas del bucle (1 a 20)" data-i18n-title="loop.itersTip" />
                   <label id="ctx-fast-toggle" class="ctx-toggle ctx-toggle--fast hidden" title="Rápido: sin Gentle, skills ni árbol del proyecto, historial corto">
                     <input id="ctx-fast" type="checkbox" checked />
                     <span>⚡ Rápido</span>

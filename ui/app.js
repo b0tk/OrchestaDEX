@@ -50,6 +50,7 @@ const state = {
   githubSkillResults: [],
   plugins: [],
   chatMode: "orchestrator", // chat | orchestrator
+  loopMode: false, // bucle de IA (0.5.1); solo en IA directa con carpeta abierta
   orchPresetApplied: false,
   orchManualOverride: false,
   usage: [], // tokens restantes por IA (usage://update)
@@ -2513,6 +2514,42 @@ function buildSystemContext({ lite = false } = {}) {
   return parts.join("\n\n");
 }
 
+function loopMaxIters() {
+  const n = Math.round(Number(document.getElementById("loop-iters")?.value));
+  return Math.min(20, Math.max(1, Number.isFinite(n) ? n : 5));
+}
+
+function renderLoopControls() {
+  const btn = document.getElementById("btn-loop-toggle");
+  btn?.classList.toggle("chip--loop-on", !!state.loopMode);
+  btn?.setAttribute("aria-pressed", state.loopMode ? "true" : "false");
+  document.getElementById("loop-iters")?.classList.toggle("hidden", !state.loopMode);
+}
+
+async function loopToggle() {
+  if (state.loopMode) {
+    state.loopMode = false;
+    renderLoopControls();
+    return;
+  }
+  if (state.chatMode !== "chat") {
+    showToast(t("loop.onlyChat"), true);
+    return;
+  }
+  if (!state.workspaceRoot) {
+    showToast(t("loop.needsProject"), true);
+    return;
+  }
+  // Aviso de riesgo una sola vez: el bucle puede escribir archivos sin confirmación por vuelta.
+  const prefs = await invoke("get_prefs").catch(() => null);
+  if (!prefs?.loop_confirmed) {
+    if (!window.confirm(t("loop.confirm"))) return;
+    await invoke("save_loop_prefs", { maxIters: loopMaxIters(), confirmed: true }).catch(() => {});
+  }
+  state.loopMode = true;
+  renderLoopControls();
+}
+
 async function sendChatOrOrchestrate(inputId = "chat-input") {
   const input = document.getElementById(inputId);
   const promptText = input?.value.trim();
@@ -2520,6 +2557,16 @@ async function sendChatOrOrchestrate(inputId = "chat-input") {
   if (!promptText) {
     if (att.count) showToast("Escribe qué quieres hacer con los archivos adjuntos.", true);
     return;
+  }
+  if (state.loopMode && inputId === "chat-input") {
+    if (state.chatMode !== "chat") {
+      showToast(t("loop.onlyChat"), true);
+      return;
+    }
+    if (att.images.length) {
+      showToast(t("loop.noImages"), true);
+      return;
+    }
   }
   // Las imágenes viajan con la sesión de cada cuenta (Claude, ChatGPT, Gemini) o con
   // una API/modelo local; no hace falta API key. Se valida antes de vaciar el cuadro.
@@ -2564,7 +2611,8 @@ async function sendChatOrOrchestrate(inputId = "chat-input") {
   if (hint) hint.textContent = "Generando…";
   if (agHint) agHint.textContent = "Ejecutando…";
 
-  const lite = state.chatMode === "chat" && isFastDirect();
+  const loopOn = state.loopMode && inputId === "chat-input";
+  const lite = state.chatMode === "chat" && isFastDirect() && !loopOn;
   const sysCtx = buildSystemContext({ lite });
   if (typeof v040BeforeRun === "function") await v040BeforeRun(runId);
 
@@ -2582,15 +2630,28 @@ async function sendChatOrOrchestrate(inputId = "chat-input") {
         history[history.length - 1].images = att.images.map((i) => ({ mime: i.mime, data: i.data }));
       }
 
-      await invoke("ai_chat_stream", {
-        runId,
-        target,
-        messages: history,
-        systemContext: sysCtx,
-        projectRoot: state.workspaceRoot,
-        lite,
-        fallbacks,
-      });
+      if (loopOn) {
+        // Bucle: cada vuelta recibe el objetivo y la salida anterior, no el historial del chat.
+        await invoke("ai_loop", {
+          runId,
+          goal: window.OrchestaCore.buildMessageWithDocs(promptText, att.docs),
+          target,
+          systemContext: sysCtx,
+          projectRoot: state.workspaceRoot,
+          fallbacks,
+          maxIters: loopMaxIters(),
+        });
+      } else {
+        await invoke("ai_chat_stream", {
+          runId,
+          target,
+          messages: history,
+          systemContext: sysCtx,
+          projectRoot: state.workspaceRoot,
+          lite,
+          fallbacks,
+        });
+      }
     } else {
       const plannerSel = document.getElementById("select-planner");
       const executorSel = document.getElementById("select-executor");
@@ -2969,6 +3030,17 @@ async function init() {
   });
 
   document.getElementById("btn-ai-send")?.addEventListener("click", () => sendChatOrOrchestrate("chat-input"));
+  document.getElementById("btn-loop-toggle")?.addEventListener("click", () => loopToggle());
+  document.getElementById("loop-iters")?.addEventListener("change", (e) => {
+    e.target.value = loopMaxIters();
+    invoke("save_loop_prefs", { maxIters: loopMaxIters(), confirmed: false }).catch(() => {});
+  });
+  invoke("get_prefs")
+    .then((p) => {
+      const el = document.getElementById("loop-iters");
+      if (el && p?.loop_max_iters) el.value = p.loop_max_iters;
+    })
+    .catch(() => {});
   document.getElementById("btn-ai-stop")?.addEventListener("click", () => {
     if (state.activeRunId) invoke("ai_cancel", { runId: state.activeRunId });
   });
@@ -3062,6 +3134,16 @@ async function init() {
         msg.content = "";
       }
       renderChatMessages();
+    });
+    await listen("ai://loop", (ev) => {
+      const p = ev.payload || {};
+      const hint = document.getElementById("chat-status-hint");
+      if (!p.reason) {
+        if (hint) hint.textContent = t("loop.status", { i: p.iter, max: p.max });
+        return;
+      }
+      const keys = { done: "loop.done", max_iters: "loop.max_iters", no_change: "loop.no_change", budget: "loop.budget", cancelled: "loop.cancelled", error: "loop.error" };
+      showToast(t(keys[p.reason] || "loop.done", { max: p.max, detail: p.detail || "" }), p.reason === "error");
     });
     await listen("usage://update", (ev) => {
       if (Array.isArray(ev.payload)) state.usage = ev.payload;

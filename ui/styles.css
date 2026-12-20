@@ -3319,3 +3319,21 @@ html[data-os="windows"] .win-btn--close:hover {
 .recent-name, .recent-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent-name { font-weight: 550; }
 .recent-path { font-size: 11px; color: var(--nv-muted); }
+
+/* Bucle de IA (0.5.1): botón activo y contador de vueltas en el composer. */
+.chip--loop-on {
+  color: var(--nv-primary);
+  border: 1px solid rgba(var(--nv-primary-rgb), 0.55);
+  background: rgba(var(--nv-primary-rgb), 0.12);
+}
+
+.loop-iters {
+  width: 4.5rem;
+  padding: 0.2rem 0.4rem;
+  border: var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}
