@@ -1476,6 +1476,21 @@ html[data-os="windows"] .win-btn--close:hover {
   width: 100%;
 }
 
+/* Windows: WebView2 pinta la lista desplegable de los <select> en blanco salvo
+   que se le indique el tema; el fondo transparente del composer no le basta. */
+html[data-os="windows"] select {
+  color-scheme: dark;
+}
+
+html[data-os="windows"][data-theme="light"] select {
+  color-scheme: light;
+}
+
+html[data-os="windows"] select :is(option, optgroup) {
+  background-color: var(--nv-surface);
+  color: var(--nv-text);
+}
+
 .orch-bar {
   padding: 8px 10px;
   border-bottom: var(--line);
